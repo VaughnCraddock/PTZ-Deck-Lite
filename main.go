@@ -1,0 +1,201 @@
+// ============================================================================
+// PTZ Deck Lite — GO EDITION (main.go)
+// ----------------------------------------------------------------------------
+// What this program is:
+//
+//	A single-file re-implementation of PTZ Deck Lite (the Node.js app in
+//	~/workspace/ptz-deck-lite). It drives an Elgato Stream Deck as a camera
+//	controller for a Kingdom Hall AV position: PTZOptics cameras over the
+//	network, VISCA cameras over a USB-serial cable, HuddleCamHD/UVC cameras
+//	over USB, OBSBOT cameras via OSC, and even a motorised mic stand on a
+//	serial port — all edited from a small web page it serves itself.
+//
+// Why Go?
+//
+//	The deliverable is exactly TWO files: this compiled .exe and
+//	settings.json. No Node.js install, no npm downloads, no runtime folder.
+//	Go compiles everything — web server, editor pages, fonts, image drawing —
+//	into one static binary. (Vaughn's 2-file rule, 2026-10-22.)
+//
+// How the code is organised (one package, several files):
+//
+//	main.go        startup: load settings, find the deck, serve the editor
+//	server.go      the web API the editor page talks to (same API as Node)
+//	settings.go    the settings.json format + loading/saving/migration
+//	models.go      Stream Deck model tables (editor grids + USB hardware IDs)
+//	render.go      draws each button's picture (photo, symbol, label)
+//	deck.go        Stream Deck protocol: key images, brightness, key presses
+//	hid_windows.go the Windows USB-HID plumbing (SetupAPI + hid.dll, no CGo)
+//	hid_other.go   non-Windows stub — deck runs in "simulation mode"
+//	drivers.go     camera dispatcher + the PTZOptics HTTP driver
+//	visca.go       VISCA serial camera protocol
+//	serial.go      shared serial-port manager (ports stay open on purpose)
+//	serialcmd.go   generic serial device buttons (the mic stand: FWD/REV/STOP)
+//	osc.go         OBSBOT driver (OSC messages over UDP)
+//	uvc.go         UVC driver (Linux v4l2-ctl; command template elsewhere)
+//	scanner.go     "Find cameras" subnet scanner
+//	tray*.go       Windows system-tray icon (Open settings/Restart/Quit);
+//	               the .exe is a GUI-subsystem build — no console window
+//	log.go         the in-app activity log the editor page shows live
+//	               (the GUI build has no console, so this is where
+//	               button presses and camera results can be seen)
+//
+// Build (from this folder):
+//
+//	go build -o PTZ-Deck-Lite.exe .          (native)
+//	GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o PTZ-Deck-Lite.exe .
+//	(the Windows build cross-compiles from Linux — pure Go, no C compiler)
+//
+// ============================================================================
+package main
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"runtime"
+	"sync"
+	"time"
+)
+
+// appVersion is the release version of this build (semver — see
+// RELEASING.md). It is shown in the editor header, the tray tooltip
+// and the startup log line so the running build can be identified at
+// a glance.
+const appVersion = "2.0.0"
+
+func openBrowser(url string) {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}
+
+// main wires it all together: settings → deck → editor web server.
+// If a connected deck's size differs from the editor's chosen model,
+// the editor adopts the real deck (same behaviour as the Node app).
+func main() {
+	// A tray Restart relaunch passes --tray-restart-wait: pause
+	// briefly so the instance being replaced has fully let go of the
+	// deck and the web port before this one grabs them.
+	if len(os.Args) > 1 && os.Args[1] == restartWaitArg {
+		time.Sleep(1500 * time.Millisecond)
+	}
+	settings = loadSettings()
+	logf("[app] PTZ Deck Lite v%s started — editor at http://localhost:%d", appVersion, settings.Port)
+	if ready, msg := driverStatus(settings.Camera); ready {
+		logf("[app] Camera: %s — %s", cameraTypeOf(settings.Camera), msg)
+	} else {
+		logf("[app] Camera: %s — NOT READY: %s", cameraTypeOf(settings.Camera), msg)
+	}
+	deck.connect(func(key int, phase string) { handleKey(key, phase, "deck") })
+	if d := deck.infoSnapshot(); d.Connected {
+		logf("[app] Deck connected: %s (%d keys)", d.Model, d.KeyCount)
+	} else {
+		logf("[app] Deck: simulation mode — no Stream Deck detected (editor + camera test still work)")
+	}
+	// If a real deck with a different grid size is attached, adopt it in the editor.
+	if d := deck.infoSnapshot(); d.Connected {
+		var match *EditorModel
+		for _, m := range editorModels {
+			mm := m
+			if mm.KeyCount == d.KeyCount && mm.IconSize == d.IconSize {
+				match = &mm
+				break
+			}
+		}
+		if match == nil {
+			for _, m := range editorModels {
+				mm := m
+				if mm.KeyCount == d.KeyCount {
+					match = &mm
+					break
+				}
+			}
+		}
+		if match != nil && match.ID != settings.DeckModel {
+			settings.DeckModel = match.ID
+			_ = saveSettings(settings)
+			fmt.Printf("[deck] Editor model auto-set to %s\n", match.Name)
+		}
+		deck.repaint(settings, -1)
+	}
+	// Startup preset (Vaughn, 2026-12-04): as soon as the app starts,
+	// send the camera to the preset picked in the editor's "Startup
+	// preset" dropdown (preset 1 unless changed; 0 turns this off).
+	if n := settings.StartupPresetOr(); n > 0 {
+		go func() {
+			time.Sleep(1200 * time.Millisecond)
+			p := n
+			res := runCameraAction(settings.Camera, &Action{Type: "preset-recall", Preset: &p}, "down", &actionCtx{serialDevice: settings.SerialDevice})
+			logf("[startup] Startup preset %d via %s -> %s: ok=%v skipped=%v %s %s %s", n, cameraTypeOf(settings.Camera), targetDesc(settings.Camera), res.OK, res.Skipped, presetMappingNote(settings.Camera, n), res.Query, res.Error)
+		}()
+	}
+	url := fmt.Sprintf("http://localhost:%d", settings.Port)
+	go func() {
+		time.Sleep(600 * time.Millisecond)
+		openBrowser(url)
+	}()
+	fmt.Printf("PTZ Deck Lite (Go edition) running:  %s\n", url)
+	if settings.AllowNetwork() {
+		fmt.Println("Network access is ON — phones/tablets on this network can open the dashboard at this PC's address on the same port.")
+	} else {
+		fmt.Println("Network access is OFF — the web pages answer on this PC only (127.0.0.1).")
+	}
+	fmt.Println("Edit your buttons in the browser page above. Closing the browser tab does NOT stop the app — on Windows, use the tray icon by the clock (Open settings / Restart / Quit).")
+
+	// v2.0.0 background jobs: the dead-man watchdog for web-held
+	// momentary keys, and the periodic real camera connection test
+	// that feeds the dashboard status card.
+	startWatchdog()
+	startCameraTestLoop()
+
+	if err := startWebServer(); err != nil {
+		fmt.Println("Server error:", err)
+		return
+	}
+
+	// The tray icon (Windows) owns the app's lifetime from here: its
+	// Quit — or a Restart, which relaunches first — is what shuts the
+	// server down. On other platforms nothing closes quitCh and the
+	// app serves until the process is killed, exactly as before.
+	quitCh := make(chan struct{})
+	var quitOnce sync.Once
+	requestQuit := func() { quitOnce.Do(func() { close(quitCh) }) }
+	startTray(trayActions{
+		openSettings: func() { openBrowser(url) },
+		restart: func() {
+			restartExecutable()
+			requestQuit()
+		},
+		quit: requestQuit,
+		networkAccess: func() bool {
+			stateMu.Lock()
+			defer stateMu.Unlock()
+			return settings.AllowNetwork()
+		},
+		setNetworkAccess: func(allow bool) {
+			stateMu.Lock()
+			prevAllow := settings.AllowNetworkAccess
+			settings.AllowNetworkAccess = &allow
+			s := settings
+			stateMu.Unlock()
+			_ = saveSettings(s)
+			if err := restartWebServer(prevAllow); err != nil {
+				logf("[app] Network access toggle from tray failed: %v", err)
+				return
+			}
+			logf("[app] Network access %s (tray) — web server now binds %s", map[bool]string{true: "ON", false: "OFF"}[allow], bindAddrFor(s))
+		},
+	})
+
+	<-quitCh
+	shutdownWebServer()
+	fmt.Println("PTZ Deck Lite stopped.")
+}

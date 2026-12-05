@@ -1,0 +1,75 @@
+# PTZ Deck Lite — Release Notes
+
+Newest version on top. (The December 4, 2026 builds before this one
+— visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
+before version numbers started and are not listed here.)
+
+## v2.0.0 — 2026-12-05
+
+- **Three views, and the Dashboard opens first.** The page now opens
+  on a Dashboard with the app title and version, live status cards, a
+  small camera preview, and a working on-screen copy of the deck
+  buttons. A "Buttons only" view shows just the button grid (the
+  clean view for running a meeting from a phone or tablet), and a
+  "Settings" view holds all the settings plus the full button editor,
+  exactly as before. There is no password anywhere — editing simply
+  lives only in the Settings view, so nothing can be changed by
+  accident from the Dashboard. The Settings view carries a small
+  author line at the very bottom.
+- **The web buttons really work.** Pressing a button on the Dashboard
+  or Buttons-only grid fires it through the same path as a physical
+  Stream Deck key — tap for presets, hold for move/zoom/focus — and
+  the last-pressed highlight stays in sync between the web page and
+  the deck. If a phone loses its connection mid-hold, the app stops
+  the camera by itself after about a second and a half.
+- **Network access switch.** A new setting (also in the tray menu)
+  chooses whether other devices on the same network can open the
+  pages, or only this PC can. It is ON by default, matching how the
+  app has always behaved, and flipping it restarts just the web
+  server — the deck keeps working.
+- **Status you can trust.** When the app starts it now really tests
+  the camera — an HTTP request, a VISCA inquiry packet, a serial
+  port check, a device check, or a real ONVIF exchange, depending on
+  the type — and keeps re-testing about once a minute. The Dashboard
+  shows the configured camera with all its settings (passwords shown
+  only as Set / Not set, never the value), the test result, and the
+  Stream Deck's model, key count, icon size and last repaint result.
+- **New camera type: ONVIF.** ONVIF PTZ cameras can now be controlled
+  directly — presets, home, hold-to-move and zoom — with the camera's
+  own preset list shown in Settings so you can see which preset each
+  button number calls.
+- **Smarter camera scanner.** The "Find cameras" scan now works for
+  every camera type and probes each device for a web page, VISCA over
+  IP, ONVIF, and RTSP video streams. "Use this camera" fills in the
+  IP, the VISCA or ONVIF port, and the preview stream in one click.
+- **Live preview on the Dashboard.** Each camera can carry a preview
+  stream address (the scanner can find it) plus its own stream login
+  when that differs from the camera login. The app fetches the stream
+  itself — RTSP is converted to a browser-playable video stream,
+  snapshot/MJPEG feeds are proxied — so the login never appears in
+  the browser.
+- **The app has its icon.** The lens-and-arrows icon now appears on
+  the .exe (with version details naming PTZ Deck Lite 2.0.0), in the
+  system tray, and as the web page's icon; the page can also be added
+  to a phone's home screen like an app.
+- **Security hardening.** Camera passwords are no longer sent to
+  phones or browsers — only this PC's own Settings editor ever
+  receives them — and the app now turns away settings-changing
+  requests that come from other websites (cross-site request
+  protection).
+- Existing settings files load unchanged, and physical Stream Deck
+  buttons work exactly as before.
+
+## v1.1.0 — 2026-12-04
+
+- **Fine nudge control for movement buttons.** Any Move, Zoom or
+  Focus button can now be set to "Fine nudge" in the editor: a tap
+  moves the camera for just the step length you choose (in
+  milliseconds, 30–1000, default 120) and then stops on its own —
+  one tiny step per tap, for aiming the camera in small increments
+  instead of the big jumps a held button makes. For the finest
+  control, pair nudge with low speeds (move speed 2–4, zoom/focus
+  speed 0–1). Buttons without nudge set keep working exactly as
+  before: they move for as long as they are held.
+- The version number now shows in the settings page header and in
+  the tray icon's tooltip, so the running build is easy to identify.

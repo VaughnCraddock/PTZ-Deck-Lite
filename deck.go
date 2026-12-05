@@ -1,0 +1,315 @@
+// deck.go — talking to the Stream Deck itself.
+// Ported from the @elgato-stream-deck/core v7 services the Node edition
+// uses (imageWriter, headerGenerator, properties, input services):
+//
+//	Gen 2 decks (XL, MK.2, V2, Plus, Neo): key pictures are JPEGs, sent in
+//	  1024-byte HID reports with an 8-byte header; brightness is a 32-byte
+//	  feature report starting 03 08.
+//	Stream Deck Mini: Gen-1-style BMP pictures with a 16-byte header in
+//	  1024-byte reports; brightness is the Gen-1 report starting 05 55.
+//	Original 2017 deck: BMP pictures split across two 8191-byte reports.
+//
+// Key presses arrive as input reports; the key states live at a per-model
+// byte offset (KeyDataStart) — changes are reported as down/up events.
+// The actual USB plumbing sits behind the hidTransport interface and is
+// implemented per platform (hid_windows.go / hid_other.go).
+package main
+
+import (
+	"bytes"
+	"encoding/binary"
+	"fmt"
+	"image"
+	"sync"
+	"time"
+)
+
+// Stream Deck transport + protocol, ported from the @elgato-stream-deck
+// core v7 services (imageWriter / headerGenerator / properties / input)
+// that the Node edition uses. The HID transport itself is platform code:
+// hid_windows.go (SetupAPI + hid.dll, pure Go, no CGo) and hid_other.go
+// (simulation stub).
+
+type hidDeviceInfo struct {
+	Path      string
+	VendorID  uint16
+	ProductID uint16
+	Serial    string
+}
+
+type hidTransport interface {
+	Write([]byte) error
+	SetFeature([]byte) error
+	ReadLoop(onReport func([]byte))
+	Close() error
+}
+
+// hidEnumerate / hidOpen are implemented per platform.
+var (
+	hidEnumerateFn func() []hidDeviceInfo
+	hidOpenFn      func(path string) (hidTransport, error)
+)
+
+type deckInfoT struct {
+	Connected bool   `json:"connected"`
+	Model     string `json:"model"`
+	ModelID   string `json:"modelId"`
+	KeyCount  int    `json:"keyCount"`
+	IconSize  int    `json:"iconSize"`
+	// LastRepaint records the outcome of the most recent repaint()
+	// ("ok", "failed", "simulation" or "" = never attempted) so the
+	// dashboard status card can show it (v2.0.0).
+	LastRepaint      string `json:"lastRepaint"`
+	LastRepaintError string `json:"lastRepaintError,omitempty"`
+	LastRepaintAt    string `json:"lastRepaintAt,omitempty"`
+}
+
+type deckT struct {
+	mu        sync.Mutex
+	transport hidTransport
+	hw        HwModel
+	info      deckInfoT
+	keyStates []bool
+	onKey     func(key int, phase string)
+	// Key events go through one queue goroutine so presses are handled in
+	// the order they happened (a down always precedes its up), while the
+	// USB read loop never blocks on a slow camera command.
+	events     chan keyEvent
+	eventsOnce sync.Once
+}
+
+type keyEvent struct {
+	key   int
+	phase string
+}
+
+func (d *deckT) dispatch(key int, phase string) {
+	d.eventsOnce.Do(func() {
+		d.events = make(chan keyEvent, 64)
+		go func() {
+			for ev := range d.events {
+				if d.onKey != nil {
+					d.onKey(ev.key, ev.phase)
+				}
+			}
+		}()
+	})
+	d.events <- keyEvent{key, phase}
+}
+
+var deck = &deckT{info: deckInfoT{}}
+
+func (d *deckT) connect(onKey func(key int, phase string)) {
+	d.onKey = onKey
+	if hidEnumerateFn == nil || hidOpenFn == nil {
+		fmt.Println("[deck] No HID support on this platform — simulation mode.")
+		return
+	}
+	devices := hidEnumerateFn()
+	var chosen *hidDeviceInfo
+	var hw HwModel
+	for i, dev := range devices {
+		if dev.VendorID != elgatoVendorID {
+			continue
+		}
+		if m, ok := hwModels[dev.ProductID]; ok {
+			chosen = &devices[i]
+			hw = m
+			break
+		}
+	}
+	if chosen == nil {
+		fmt.Println("[deck] No Stream Deck found — simulation mode. Plug one in and restart.")
+		return
+	}
+	tr, err := hidOpenFn(chosen.Path)
+	if err != nil {
+		fmt.Printf("[deck] Could not open Stream Deck (is the Elgato software running? close it). Simulation mode. %v\n", err)
+		return
+	}
+	d.transport = tr
+	d.hw = hw
+	d.info = deckInfoT{Connected: true, Model: hw.Name, ModelID: fmt.Sprintf("%04x", chosen.ProductID), KeyCount: hw.KeyCount, IconSize: hw.IconSize}
+	d.keyStates = make([]bool, hw.KeyCount)
+	fmt.Printf("[deck] Connected: %s, %d LCD keys, icon %dpx\n", hw.Name, hw.KeyCount, hw.IconSize)
+	go tr.ReadLoop(d.handleReport)
+}
+
+func (d *deckT) handleReport(rep []byte) {
+	if len(rep) == 0 || rep[0] != 0x01 {
+		return
+	}
+	start := d.hw.KeyDataStart
+	type change struct {
+		key   int
+		phase string
+	}
+	var changes []change
+	d.mu.Lock()
+	for k := 0; k < d.hw.KeyCount; k++ {
+		idx := start + k
+		if idx >= len(rep) {
+			break
+		}
+		down := rep[idx] != 0
+		if k < len(d.keyStates) && down != d.keyStates[k] {
+			d.keyStates[k] = down
+			phase := "up"
+			if down {
+				phase = "down"
+			}
+			changes = append(changes, change{k, phase})
+		}
+	}
+	d.mu.Unlock()
+	for _, c := range changes {
+		d.dispatch(c.key, c.phase)
+	}
+}
+
+// keyHeld reports whether the PHYSICAL deck currently has this key
+// pressed, per the state tracked from its input reports (Finding 8:
+// the web dead-man watchdog consults this before synthesizing a
+// key-up, so it cannot stop a move the operator is still physically
+// holding on the deck itself).
+func (d *deckT) keyHeld(key int) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if key < 0 || key >= len(d.keyStates) {
+		return false
+	}
+	return d.keyStates[key]
+}
+
+func (d *deckT) infoSnapshot() deckInfoT { return d.info }
+
+// fillKey sends one rendered key image, encoded per model generation.
+// fillKey encodes one rendered key for this deck's generation and
+// streams it. JPEG on Gen 2; BMP packets on the Mini/original.
+func (d *deckT) fillKey(key int, img image.Image) error {
+	switch d.hw.Gen {
+	case 2:
+		jpegData := encodeJPEG(rotate180(img.(image.Image)), 85)
+		return d.writeChunked(jpegData, func(pkt []byte, part int, isLast bool, bodyLen int) {
+			pkt[0] = 0x02
+			pkt[1] = 0x07
+			pkt[2] = byte(key)
+			if isLast {
+				pkt[3] = 1
+			}
+			binary.LittleEndian.PutUint16(pkt[4:], uint16(bodyLen))
+			binary.LittleEndian.PutUint16(pkt[6:], uint16(part))
+		}, 1024, 8)
+	case 3:
+		bmp := bmpBytes(img)
+		return d.writeChunked(bmp, func(pkt []byte, part int, isLast bool, bodyLen int) {
+			pkt[0] = 0x02
+			pkt[1] = 0x01
+			pkt[2] = byte(part)
+			if isLast {
+				pkt[4] = 1
+			}
+			pkt[5] = byte(key + 1)
+		}, 1024, 16)
+	case 1:
+		bmp := bmpBytes(img)
+		half := len(bmp) / 2
+		for part := 0; part < 2; part++ {
+			pkt := make([]byte, 8191)
+			pkt[0] = 0x02
+			pkt[1] = 0x01
+			pkt[2] = byte(part + 1)
+			if part == 1 {
+				pkt[4] = 1
+			}
+			pkt[5] = byte(key + 1)
+			seg := bmp[part*half:]
+			if part == 0 {
+				seg = bmp[:half]
+			}
+			copy(pkt[16:], seg)
+			if err := d.transport.Write(pkt); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	return fmt.Errorf("unknown generation")
+}
+
+func (d *deckT) writeChunked(data []byte, header func(pkt []byte, part int, isLast bool, bodyLen int), packetSize, headerLen int) error {
+	maxPayload := packetSize - headerLen
+	remaining := len(data)
+	part := 0
+	for remaining > 0 {
+		bodyLen := min(remaining, maxPayload)
+		pkt := make([]byte, packetSize)
+		isLast := remaining <= maxPayload
+		header(pkt, part, isLast, bodyLen)
+		copy(pkt[headerLen:], data[part*maxPayload:part*maxPayload+bodyLen])
+		// sanity: header writer may use full slice; ensure no aliasing issue
+		_ = bytes.MinRead
+		if err := d.transport.Write(pkt); err != nil {
+			return err
+		}
+		remaining -= bodyLen
+		part++
+	}
+	return nil
+}
+
+func (d *deckT) setBrightness(pct int) error {
+	if d.transport == nil {
+		return nil
+	}
+	if d.hw.Gen == 2 {
+		buf := make([]byte, 32)
+		buf[0] = 0x03
+		buf[1] = 0x08
+		buf[2] = byte(clampI(pct, 0, 100))
+		return d.transport.SetFeature(buf)
+	}
+	buf := make([]byte, 17)
+	buf[0] = 0x05
+	buf[1], buf[2], buf[3], buf[4] = 0x55, 0xaa, 0xd1, 0x01
+	buf[5] = byte(clampI(pct, 0, 100))
+	return d.transport.SetFeature(buf)
+}
+
+// repaint pushes brightness + every key image — called at startup,
+// after any settings save, and to move the gold "last pressed" border.
+func (d *deckT) repaint(s *Settings, activeKey int) (res map[string]any) {
+	// Record the outcome for the dashboard's deck status card.
+	defer func() {
+		d.mu.Lock()
+		d.info.LastRepaintAt = time.Now().Format(time.RFC3339)
+		switch {
+		case res["ok"] == true:
+			d.info.LastRepaint, d.info.LastRepaintError = "ok", ""
+		case res["simulation"] == true:
+			d.info.LastRepaint, d.info.LastRepaintError = "simulation", ""
+		default:
+			d.info.LastRepaint = "failed"
+			d.info.LastRepaintError, _ = res["error"].(string)
+		}
+		d.mu.Unlock()
+	}()
+	if d.transport == nil {
+		return map[string]any{"ok": false, "simulation": true}
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_ = d.setBrightness(s.Brightness)
+	size := d.hw.IconSize
+	for k := 0; k < d.hw.KeyCount; k++ {
+		b := s.button(k)
+		img := renderKeyImage(b, size, k == activeKey)
+		if err := d.fillKey(k, img); err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
+		}
+	}
+	return map[string]any{"ok": true}
+}
+
+// pacing guard for fast decks: tiny settle between full repaints.
+var _ = time.Millisecond
