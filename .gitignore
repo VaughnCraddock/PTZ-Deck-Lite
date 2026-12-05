@@ -1,0 +1,5 @@
+build/
+*.exe
+ptzdecklite
+settings.json
+*.muse-github-snapshot-sync.json
