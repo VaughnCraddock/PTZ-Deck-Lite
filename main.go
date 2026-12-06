@@ -65,7 +65,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "2.1.0"
+const appVersion = "2.2.0"
 
 func openBrowser(url string) {
 	var cmd *exec.Cmd
@@ -163,7 +163,7 @@ func main() {
 	// control is enabled and an address is set) and its periodic
 	// real connection test for the dashboard's switcher card.
 	configureAtem()
-	if settings.Switcher.Enabled && settings.Switcher.Address != "" {
+	if switcherConfigured(settings.Switcher) {
 		logf("[app] Switcher: ATEM control enabled — target %s", atemTargetAddress(settings.Switcher))
 	}
 	startSwitcherTestLoop()

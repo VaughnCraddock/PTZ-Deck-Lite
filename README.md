@@ -139,3 +139,24 @@ speak PTZOptics HTTP CGI — it needs **VISCA over IP (UDP 52381)**.
   increment — he wants extremely fine controls baked into the app for
   those buttons (per-button fine nudge mode, e.g. a short timed step at
   low speed, adjustable in the editor).
+
+## License
+
+PTZ Deck Lite is free software, licensed under the **GNU Affero
+General Public License, version 3** (AGPLv3) — see the `LICENSE`
+file in this repository. Copyright (C) 2026 Vaughn Craddock.
+
+In plain terms: anyone may use, study, share, and improve this
+software, including charging for their own installation or support
+work. But any version they share with others — or let others use
+over a network — must stay under this same license, with its source
+code available and the original credit intact, so improvements flow
+back to benefit everyone. There is no warranty.
+
+The name "PTZ Deck Lite" and the app icon are Vaughn Craddock's.
+The license covers the code, not the name or icon: a modified
+version must use its own name and must not present itself as the
+original.
+
+Contributions are welcome by pull request. Nothing merges into
+this project without the maintainer's review and approval.

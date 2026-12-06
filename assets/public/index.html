@@ -21,6 +21,8 @@
 <h1>PTZ Deck Lite <span id="dashVersion" class="note"></span></h1>
 <p id="dashStatus">Loading…</p>
 <p id="dashNet" class="note"></p>
+<p id="dashQrWrap" style="display:none"><img id="dashQr" alt="QR code for this PC's network address" width="160" height="160"><br>
+<span class="note">Scan to open on a phone or tablet</span></p>
 <div id="statusCards"></div>
 <fieldset>
   <legend>Camera preview</legend>
@@ -143,7 +145,7 @@
   <label>Connection
     <select id="swTransport">
       <option value="ethernet">Ethernet (network)</option>
-      <option value="usb" disabled>USB — coming in a later version</option>
+      <option value="usb">USB — experimental</option>
     </select>
   </label>
   <label>IP <input id="swAddress" size="14" placeholder="192.168.1.240"></label>
@@ -154,7 +156,7 @@
     <button id="testSw" type="button">Test switcher connection</button>
     <span id="swTestResult"></span>
   </p>
-  <p class="note">For a Blackmagic ATEM (Mini / Mini Pro / Extreme) on the same network: plug an Ethernet cable from the ATEM into the hall switch — the USB cable can stay plugged in for the webcam feed at the same time. Give the ATEM a fixed address if you can (set once in Blackmagic's Switcher Utility over USB, or reserve its address on the router); if its address ever changes, the scanner below can find it again. Once this is on, give any button below an <b>“Switcher (ATEM)”</b> action — one button takes Camera (input 1) to air, another takes Media (input 2), mixed freely with the camera buttons, and the button lights red while its input is live. The ATEM itself can stay hidden in the rack.</p>
+  <p class="note">Two ways to reach a Blackmagic ATEM (Mini / Mini Pro / Extreme). <b>Ethernet (recommended):</b> plug an Ethernet cable from the ATEM into the hall switch — the USB cable can stay plugged in for the webcam feed at the same time. Give the ATEM a fixed address if you can (set once in Blackmagic's Switcher Utility over USB, or reserve its address on the router); if its address ever changes, the scanner below can find it again. <b>USB (experimental):</b> for an ATEM plugged into this PC by its USB-C cable and not on the network. USB needs a one-time driver change on this PC — the ATEM's control interface must be pointed at the WinUSB driver with the free Zadig tool — and after that change ATEM Software Control can no longer use that interface (until the driver is changed back), and it must be closed while PTZ Deck Lite is using USB. The IP and Port fields do not apply to USB. Once this is on, give any button below an <b>“Switcher (ATEM)”</b> action — one button takes Camera (input 1) to air, another takes Media (input 2), mixed freely with the camera buttons, and the button lights red while its input is live. The ATEM itself can stay hidden in the rack.</p>
 </fieldset>
 
 <fieldset id="scanPanel">
@@ -328,7 +330,7 @@
   <p><button id="logClear" type="button">Clear log</button></p>
 </fieldset>
 
-<footer id="settingsFooter">Made by Vaughn Craddock · vaughncraddock@gmail.com · Not for commercial use · <span id="footVersion"></span></footer>
+<footer id="settingsFooter">Made by Vaughn Craddock · vaughncraddock@gmail.com · <span id="footVersion"></span></footer>
 </div>
 <script src="app.js"></script>
 </body>

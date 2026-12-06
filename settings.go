@@ -204,9 +204,11 @@ type SerialDevice struct {
 // 9910 — and nothing about the existing setup changes.
 type Switcher struct {
 	Enabled bool `json:"enabled"`
-	// Transport is "ethernet" in this version. "usb" is a designed
-	// phase 2 (ATEM-DESIGN.md) and is rejected by the API until the
-	// USB transport exists, so the field can never claim a wire the
+	// Transport is "ethernet" (the recommended wire) or "usb"
+	// (v2.2.0, EXPERIMENTAL: the ATEM Mini's USB-C tunnel protocol,
+	// atemusb.go — Windows only, and it needs a one-time WinUSB
+	// driver change on the PC). migrateSwitcher coerces any other
+	// value to "ethernet", so the field can never claim a wire the
 	// app cannot actually speak.
 	Transport string `json:"transport"`
 	Address   string `json:"address"`
@@ -224,14 +226,40 @@ func switcherDefaults() Switcher {
 // migrateSwitcher fills zero fields of a loaded switcher section
 // from the defaults (an existing file may carry a partial section)
 // and coerces values this version cannot honor — a hand-edited or
-// imported file claiming transport "usb" or port 99999 must not
-// silently load: Ethernet is the only wire v2.1.0 speaks, so
-// anything else becomes Ethernet, and an out-of-range port becomes
-// the ATEM default. (Adversarial review finding #4: validation must
-// hold on EVERY load/save path, not just POST /api/switcher.)
+// imported file claiming transport "carrier-pigeon" or port 99999
+// must not silently load: anything that is not one of the two wires
+// this version speaks becomes Ethernet, and an out-of-range port
+// becomes the ATEM default. (Adversarial review finding #4:
+// validation must hold on EVERY load/save path, not just
+// POST /api/switcher.)
+//
+// v2.2.0: "usb" is a real transport now (experimental — see
+// atemusb.go), so it survives migration alongside "ethernet". The
+// port is unused on USB (there is no address to dial); the stored
+// value is still range-checked and kept, harmless, so flipping the
+// transport back to Ethernet restores the port the user had.
+// normalizedTransport canonicalises a transport value for
+// comparison: hand-edited or imported settings may carry any case
+// or stray spaces ("USB", " usb "), and every layer must read
+// them the same way.
+func normalizedTransport(t string) string {
+	return strings.TrimSpace(strings.ToLower(t))
+}
+
+// switcherTransportIsUSB reports whether sw selects the USB
+// transport, robust to a not-yet-migrated in-memory value.
+func switcherTransportIsUSB(sw Switcher) bool {
+	return normalizedTransport(sw.Transport) == "usb"
+}
+
 func migrateSwitcher(sw Switcher) Switcher {
 	d := switcherDefaults()
-	if sw.Transport != "ethernet" {
+	// Normalise FIRST (case/space-insensitive), so every load/save
+	// path inherits the same reading — a hand-edited "USB" must
+	// not be silently coerced to Ethernet here while another path
+	// honours it.
+	sw.Transport = normalizedTransport(sw.Transport)
+	if sw.Transport != "ethernet" && sw.Transport != "usb" {
 		sw.Transport = d.Transport
 	}
 	if sw.Port < 1 || sw.Port > 65535 {

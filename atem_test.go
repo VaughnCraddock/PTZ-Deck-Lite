@@ -441,10 +441,17 @@ func TestAtemSessionRolloverDetected(t *testing.T) {
 
 // Hand-edited or imported switcher values this version cannot
 // honor are coerced on load, on every path. (Review finding #4.)
+// v2.2.0: "usb" is a real transport now (experimental, atemusb.go),
+// so this test was updated to pin the NEW behavior — usb survives
+// migration, and only values that are neither wire are coerced.
 func TestMigrateSwitcherCoercesBadValues(t *testing.T) {
 	got := migrateSwitcher(Switcher{Enabled: true, Transport: "usb", Address: "192.168.1.240", Port: 99999})
+	if got.Transport != "usb" || got.Port != 9910 {
+		t.Fatalf("usb/99999 migrated to %+v, want usb kept with port coerced to 9910", got)
+	}
+	got = migrateSwitcher(Switcher{Enabled: true, Transport: "carrier-pigeon", Address: "192.168.1.240", Port: 99999})
 	if got.Transport != "ethernet" || got.Port != 9910 {
-		t.Fatalf("usb/99999 coerced to %+v, want ethernet/9910", got)
+		t.Fatalf("unknown transport coerced to %+v, want ethernet/9910", got)
 	}
 	got = migrateSwitcher(Switcher{Transport: "ethernet", Port: -3})
 	if got.Port != 9910 {

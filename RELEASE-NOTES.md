@@ -4,6 +4,41 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v2.2.0 — 2026-12-05
+
+- **Licensed under AGPLv3.** PTZ Deck Lite is now officially free
+  software under the GNU Affero General Public License, version 3
+  (the full text ships with the source as the LICENSE file). The
+  Settings footer no longer says "Not for commercial use": the AGPL
+  allows anyone to charge for their own installation and support
+  work, while any version they share, or let others use over a
+  network, must stay open, keep the original credit, and share its
+  changes back so everyone benefits. The name PTZ Deck Lite and the
+  app icon remain Vaughn Craddock's.
+- **A QR code on the Dashboard.** Next to the network address, the
+  Dashboard now shows a QR code for this PC's address on the hall
+  network. Point a phone or tablet camera at it and the control
+  page opens — no typing a long address on a small screen. The
+  code holds only the address (no passwords or keys), it is
+  generated fresh from the app's current settings each time the
+  Dashboard loads, so it follows address and port changes made
+  in Settings (a port change applies when the app next restarts
+  its web server, as before), and it only appears while network
+  access is switched on.
+- **ATEM control over USB — experimental.** The switcher settings
+  now offer USB as a second connection choice, for halls where the
+  ATEM Mini is plugged into the PC by its USB-C cable and is not
+  on the network. It is marked experimental: it speaks the ATEM's
+  USB tunnel protocol directly, but it has not yet had its
+  real-hardware test at a hall. USB needs a one-time driver change
+  on the PC (point the ATEM's control interface at the WinUSB
+  driver with the free Zadig tool); after that change, ATEM
+  Software Control can no longer use that interface until the
+  driver is put back, and it must stay closed while PTZ Deck Lite
+  is using USB. Ethernet stays the recommended way to connect a
+  switcher — it needs no driver change and everything keeps
+  working at the same time.
+
 ## v2.1.0 — 2026-12-05
 
 - **The deck can now run the video switcher too.** A Blackmagic

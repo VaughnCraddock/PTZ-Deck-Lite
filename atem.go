@@ -9,9 +9,10 @@
 //     and what Program/Preview/CUT/AUTO mean) knows nothing about
 //     wires;
 //   - the TRANSPORT layer (atemTransport) moves packets. Ethernet
-//     (UDP) is the only transport in this version; a USB transport
-//     can be dropped in later without touching the command layer,
-//     the button actions, or the tally code.
+//     (UDP) shipped in v2.1.0; the USB transport (v2.2.0,
+//     experimental — atemusb.go) dropped in behind this same
+//     contract without touching the command layer, the button
+//     actions, or the tally code, exactly as designed.
 //
 // Wire format (reverse-engineered, stable across the ATEM line —
 // this matches the open-source atem-connection / libatem shape):
@@ -253,8 +254,9 @@ func (st *atemState) inputName(source int) string {
 
 // ---------- transport layer ----------
 
-// atemTransport moves whole packets. UDP today; the USB tunnel
-// transport (phase 2, ATEM-DESIGN.md) implements this same contract.
+// atemTransport moves whole packets. UDP for Ethernet; the USB
+// tunnel transport (atemusb.go) implements this same contract by
+// translating between ATEM packets and USB tunnel frames.
 type atemTransport interface {
 	Send([]byte) error
 	// Receive returns the next packet, or an error wrapping
@@ -548,16 +550,44 @@ type atemManager struct {
 	// (Adversarial review finding #2.)
 	downLogged bool
 	downTarget string
+	// lastErr/lastErrTarget remember the most recent connect or
+	// session failure, so status surfaces (the connection test on
+	// USB, which must not dial independently) can quote the
+	// manager's own words instead of probing again.
+	lastErr       string
+	lastErrTarget string
 }
 
 var switcherClient = &atemManager{}
 
+// atemTargetAddress is the human- and log-facing name of the
+// configured switcher's target: "192.168.1.240:9910" on Ethernet,
+// simply "USB" on the USB transport (there is no address to dial —
+// the cable goes to the ATEM plugged into this PC). The manager
+// also uses it as the identity of the live session's target, so a
+// transport flip reads as a target change and drops the session.
 func atemTargetAddress(sw Switcher) string {
+	if strings.TrimSpace(strings.ToLower(sw.Transport)) == "usb" {
+		return "USB"
+	}
 	port := sw.Port
 	if port == 0 {
 		port = atemDefaultPort
 	}
 	return fmt.Sprintf("%s:%d", strings.TrimSpace(sw.Address), port)
+}
+
+// switcherConfigured reports whether the switcher section is
+// complete enough to connect to: enabled, and — on Ethernet — an
+// address typed. USB needs no address.
+func switcherConfigured(sw Switcher) bool {
+	if !sw.Enabled {
+		return false
+	}
+	if strings.TrimSpace(strings.ToLower(sw.Transport)) == "usb" {
+		return true
+	}
+	return strings.TrimSpace(sw.Address) != ""
 }
 
 // configure adopts new switcher settings: a changed target or a
@@ -567,7 +597,7 @@ func (m *atemManager) configure(sw Switcher) {
 	m.mu.Lock()
 	m.cfg = sw
 	target := ""
-	if sw.Enabled && strings.TrimSpace(sw.Address) != "" {
+	if switcherConfigured(sw) {
 		target = atemTargetAddress(sw)
 	}
 	drop := m.session != nil && (target == "" || target != m.addr)
@@ -592,7 +622,7 @@ func (m *atemManager) supervise() {
 		sw := m.cfg
 		have := m.session != nil
 		m.mu.Unlock()
-		if sw.Enabled && strings.TrimSpace(sw.Address) != "" && !have {
+		if switcherConfigured(sw) && !have {
 			m.connectOnce(sw)
 		}
 		time.Sleep(time.Second)
@@ -607,6 +637,7 @@ func (m *atemManager) noteConnectFailure(target string, err error, stage string)
 	m.mu.Lock()
 	already := m.downLogged && m.downTarget == target
 	m.downLogged, m.downTarget = true, target
+	m.lastErr, m.lastErrTarget = err.Error(), target
 	m.mu.Unlock()
 	if !already {
 		logf("[switcher] ATEM %s %s failed: %v (will keep retrying quietly)", stage, target, err)
@@ -615,7 +646,7 @@ func (m *atemManager) noteConnectFailure(target string, err error, stage string)
 
 func (m *atemManager) connectOnce(sw Switcher) {
 	target := atemTargetAddress(sw)
-	tr, err := atemDial(target)
+	tr, err := dialAtemTransport(sw)
 	if err != nil {
 		m.noteConnectFailure(target, err, "connect to")
 		time.Sleep(2 * time.Second)
@@ -647,6 +678,7 @@ func (m *atemManager) connectOnce(sw Switcher) {
 	m.session, m.addr = sess, target
 	wasDown := m.downLogged
 	m.downLogged, m.downTarget = false, ""
+	m.lastErr, m.lastErrTarget = "", ""
 	m.mu.Unlock()
 	st := sess.snapshot()
 	if wasDown {
@@ -660,12 +692,24 @@ func (m *atemManager) connectOnce(sw Switcher) {
 	err = sess.pump()
 	logf("[switcher] ATEM session to %s ended: %v — will reconnect", target, err)
 	m.mu.Lock()
+	m.lastErr, m.lastErrTarget = err.Error(), target
 	if m.session == sess {
 		m.session = nil
 		m.addr = ""
 	}
 	m.mu.Unlock()
 	sess.close()
+}
+
+// lastFailure returns the manager's most recent failure message
+// for target, or "" when it has none recorded for that target.
+func (m *atemManager) lastFailure(target string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lastErrTarget != target {
+		return ""
+	}
+	return m.lastErr
 }
 
 // connectedTo reports whether a live session is bound to target.
@@ -759,7 +803,7 @@ func runSwitcherAction(sw Switcher, a *Action, phase string) ActionResult {
 	if !sw.Enabled {
 		return ActionResult{OK: false, Error: "Switcher control is off — enable it in Settings → Video switcher (ATEM)"}
 	}
-	if strings.TrimSpace(sw.Address) == "" {
+	if strings.TrimSpace(strings.ToLower(sw.Transport)) != "usb" && strings.TrimSpace(sw.Address) == "" {
 		return ActionResult{OK: false, Error: "No ATEM address set — Settings → Video switcher, or scan for it"}
 	}
 	// Make sure the manager is aimed at the configured switcher

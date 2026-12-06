@@ -38,7 +38,9 @@ var (
 // before switcher control is enabled).
 func testSwitcher(sw Switcher) switcherTestResult {
 	res := switcherTestResult{TestedAt: time.Now().Format(time.RFC3339)}
-	if strings.TrimSpace(sw.Address) == "" {
+	// USB needs no address (the ATEM is the one plugged into this
+	// PC); Ethernet without one can only be a setup mistake.
+	if strings.TrimSpace(strings.ToLower(sw.Transport)) != "usb" && strings.TrimSpace(sw.Address) == "" {
 		res.Message = "No ATEM address set — type one in Settings or scan for the switcher"
 		return res
 	}
@@ -53,12 +55,43 @@ func testSwitcher(sw Switcher) switcherTestResult {
 			target, defStr(st.ProductName, "ATEM switcher"), st.Program, st.inputName(st.Program), st.Preview, st.inputName(st.Preview))
 		return res
 	}
+	// USB, once switcher control is ENABLED, belongs to the live
+	// session manager alone: only one process may claim the
+	// device, and on Windows both opens share read/write, so an
+	// independent test dial during the manager's handshake window
+	// or retry sleeps could interleave init/atom streams with the
+	// live session. The test therefore derives its result from the
+	// manager's current state instead of dialling. (A DISABLED USB
+	// switcher has no manager session to defer to, so the Settings
+	// test before enabling still probes directly, below.)
+	if sw.Enabled && switcherTransportIsUSB(sw) {
+		if st, ok := switcherClient.connectedTo(target); ok && st.Connected {
+			return finish(st)
+		}
+		if ferr := switcherClient.lastFailure(target); ferr != "" {
+			res.Message = "ATEM over USB is not connected — " + ferr
+		} else {
+			res.Message = "ATEM over USB is not connected yet — the app is still trying; check the USB cable and that the ATEM is on"
+		}
+		return res
+	}
 	if st, ok := switcherClient.connectedTo(target); ok && st.Connected {
 		return finish(st)
 	}
-	st, err := atemProbeState(target, 900*time.Millisecond)
+	// The probe goes through the same transport factory as the live
+	// session (dialAtemTransport), so the test proves the wire the
+	// buttons will actually use — Ethernet or USB alike.
+	st, err := atemProbeSwitcher(sw, 900*time.Millisecond)
 	if err != nil {
-		res.Message = "No ATEM answer at " + target + ": " + err.Error()
+		if switcherTransportIsUSB(sw) {
+			// The probe's underlying errors already carry the
+			// plain-language reason (driver missing, device
+			// busy, needs Windows…); a "No ATEM answer" prefix
+			// would misdescribe all of those.
+			res.Message = err.Error()
+		} else {
+			res.Message = "No ATEM answer at " + target + ": " + err.Error()
+		}
 		return res
 	}
 	return finish(st)
@@ -121,12 +154,17 @@ func startSwitcherTestLoop() {
 
 func maybeTestSwitcher() {
 	stateMu.Lock()
-	addr := ""
+	runnable := false
 	if settings != nil {
-		addr = strings.TrimSpace(settings.Switcher.Address)
+		// Ethernet: only when an address is configured. USB: the
+		// ATEM is either plugged into this PC or it is not — the
+		// test is what finds out, so it runs whenever USB is the
+		// chosen transport.
+		runnable = strings.TrimSpace(settings.Switcher.Address) != "" ||
+			strings.TrimSpace(strings.ToLower(settings.Switcher.Transport)) == "usb"
 	}
 	stateMu.Unlock()
-	if addr != "" {
+	if runnable {
 		runSwitcherTestNow()
 	}
 }

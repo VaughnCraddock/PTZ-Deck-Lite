@@ -265,7 +265,9 @@ func movedAtemHint() map[string]any {
 	stateMu.Lock()
 	sw := settings.Switcher
 	stateMu.Unlock()
-	if sw.Name == "" || strings.TrimSpace(sw.Address) == "" {
+	// The moved-ATEM hint is an Ethernet idea (same switcher, new
+	// address); on USB there is no address to have moved.
+	if switcherTransportIsUSB(sw) || sw.Name == "" || strings.TrimSpace(sw.Address) == "" {
 		return nil
 	}
 	if st, ok := switcherClient.connectedTo(atemTargetAddress(sw)); ok && st.Connected {
@@ -288,10 +290,17 @@ func switcherStatusObj() map[string]any {
 	stateMu.Lock()
 	sw := settings.Switcher
 	stateMu.Unlock()
+	// On USB there is no network address; present the target the
+	// way the rest of the app names it ("USB") so the Dashboard
+	// card reads sensibly instead of showing a blank address.
+	addr := sw.Address
+	if switcherTransportIsUSB(sw) {
+		addr = atemTargetAddress(sw)
+	}
 	obj := map[string]any{
 		"enabled":   sw.Enabled,
 		"transport": sw.Transport,
-		"address":   sw.Address,
+		"address":   addr,
 		"port":      sw.Port,
 		"name":      sw.Name,
 		"connected": false,
@@ -337,8 +346,15 @@ func statusObj() map[string]any {
 		"switcher":           switcherStatusObj(),
 		"preview":            previewStatusObj(),
 		"allowNetworkAccess": settings.AllowNetwork(),
-		"version":            appVersion,
-		"message":            msgTop,
+		// lanURL (v2.2.0, qr.go): the address phones/tablets on
+		// this network should open, computed server-side from the
+		// PC's own interfaces — the browser's location.hostname
+		// says "localhost" when the Dashboard is opened on the PC
+		// itself. The Dashboard displays this and the QR code
+		// encodes exactly this string.
+		"lanURL":  lanURL(),
+		"version": appVersion,
+		"message": msgTop,
 	}
 }
 
@@ -454,6 +470,9 @@ func routes() http.Handler {
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 200, statusObj())
 	})
+	// v2.2.0: the Dashboard QR code (qr.go). A GET with no body, so
+	// the POST content-type guard above does not apply to it.
+	mux.HandleFunc("GET /api/qr.png", handleQRCode)
 	mux.HandleFunc("POST /api/settings", func(w http.ResponseWriter, r *http.Request) {
 		var next Settings
 		if err := json.Unmarshal(readBody(r), &next); err != nil {
@@ -638,12 +657,15 @@ func routes() http.Handler {
 		if raw, ok := body["transport"]; ok {
 			var v string
 			_ = json.Unmarshal(raw, &v)
-			if v != "" && v != "ethernet" {
+			v = strings.TrimSpace(strings.ToLower(v))
+			if v != "" && v != "ethernet" && v != "usb" {
 				stateMu.Unlock()
-				sendJSON(w, 400, map[string]any{"ok": false, "error": "Only the Ethernet transport is available in this version — USB control is a later phase"})
+				sendJSON(w, 400, map[string]any{"ok": false, "error": "Unknown switcher transport \"" + v + "\" — pick Ethernet or USB"})
 				return
 			}
-			next.Transport = "ethernet"
+			if v != "" {
+				next.Transport = v
+			}
 		}
 		if raw, ok := body["address"]; ok {
 			var v string

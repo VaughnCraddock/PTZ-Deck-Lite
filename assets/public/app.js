@@ -257,7 +257,7 @@ async function loadUvcDevices() {
 function collectSwitcher() {
   const sw = { ...(settings.switcher || {}) };
   sw.enabled = $('swEnabled').checked;
-  sw.transport = 'ethernet';
+  sw.transport = $('swTransport').value || 'ethernet';
   sw.address = $('swAddress').value.trim();
   sw.port = parseInt($('swPort').value || '9910', 10) || 9910;
   return sw;
@@ -265,13 +265,22 @@ function collectSwitcher() {
 function applySwitcherToForm() {
   const sw = settings.switcher || {};
   $('swEnabled').checked = !!sw.enabled;
-  $('swTransport').value = 'ethernet';
+  $('swTransport').value = sw.transport || 'ethernet';
   $('swAddress').value = sw.address || '';
   $('swPort').value = sw.port || 9910;
+  syncSwitcherTransportFields();
   const st = (status && status.switcher) || {};
   $('swStatus').textContent = st.connected
     ? `Connected: ${st.productName || 'ATEM'} — on air: input ${st.program} (${st.programName || ''})`
-    : (sw.address ? 'Not connected right now — Test below proves the ATEM answers.' : '');
+    : ((sw.transport === 'usb' || sw.address) ? 'Not connected right now — Test below proves the ATEM answers.' : '');
+}
+// USB has no address/port to type — the ATEM is the one plugged
+// into this PC — so those fields disable while USB is selected
+// and come back for Ethernet.
+function syncSwitcherTransportFields() {
+  const usb = $('swTransport').value === 'usb';
+  $('swAddress').disabled = usb;
+  $('swPort').disabled = usb;
 }
 async function postSwitcherNow() {
   const sent = collectSwitcher();
@@ -423,6 +432,10 @@ function renderScanResults(results) {
       swBtn.textContent = 'Use this switcher';
       swBtn.onclick = async () => {
         $('swEnabled').checked = true;
+        // A scan finds switchers on the NETWORK — using one means
+        // the Ethernet transport, whatever was selected before.
+        $('swTransport').value = 'ethernet';
+        syncSwitcherTransportFields();
         $('swAddress').value = r.ip;
         $('swPort').value = 9910;
         const res = await postSwitcherNow();
@@ -580,6 +593,7 @@ $('scanBtn').onclick = async () => {
   } catch (e) { $('scanStatus').textContent = 'Scan failed: ' + e; }
   $('scanBtn').disabled = false;
 };
+$('swTransport').onchange = () => syncSwitcherTransportFields();
 $('useSwNow').onclick = async () => {
   const r = await postSwitcherNow();
   $('swTestResult').textContent = r.ok ? '✔ Switcher updated — effective immediately.' : ('Could not set switcher: ' + (r.error || 'unknown'));
@@ -763,9 +777,24 @@ function renderDash() {
   const d = status.deck || {};
   const deckTxt = d.connected ? `Stream Deck connected: ${d.model || 'device'} (${d.keyCount || '?'} keys)` : 'No Stream Deck found — web controls still work.';
   $('dashStatus').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''}`;
+  // The address comes from the server (status.lanURL): it is the
+  // PC's real LAN address, whereas location.hostname says
+  // "localhost" when this page was opened on the PC itself. The
+  // QR code encodes that same server-computed address.
   $('dashNet').textContent = status.allowNetworkAccess
-    ? `Network access ON — on phones/tablets on this network open http://${location.hostname}:${location.port || 8088}`
+    ? `Network access ON — on phones/tablets on this network open ${status.lanURL || `http://${location.hostname}:${location.port || 8088}`}`
     : 'Network access OFF — this PC only.';
+  const qrWrap = $('dashQrWrap');
+  if (qrWrap) {
+    if (status.allowNetworkAccess && status.lanURL) {
+      const src = '/api/qr.png?u=' + encodeURIComponent(status.lanURL);
+      const img = $('dashQr');
+      if (img.getAttribute('src') !== src) img.src = src;
+      qrWrap.style.display = '';
+    } else {
+      qrWrap.style.display = 'none';
+    }
+  }
   const c = status.camera || {};
   const t = status.cameraTest;
   const camRows = [
@@ -788,18 +817,19 @@ function renderDash() {
     ? `<div><b>Stream:</b> ${esc(p.url)}</div><div><b>Gateway:</b> ${esc(p.gateway || '')}</div>`
     : '<div>No preview stream configured — set a Preview stream URL in Settings.</div>';
   const sw = status.switcher || {};
+  const swWhere = sw.transport === 'usb' ? 'USB' : `${esc(sw.address)}:${sw.port}`;
   let swHtml;
   if (!sw.address) {
     swHtml = '<div>No ATEM switcher configured — add one in Settings if this hall has one.</div>';
   } else if (sw.connected) {
     const t = sw.test;
-    swHtml = `<div><b>${esc(sw.productName || 'ATEM')}</b> at ${esc(sw.address)}:${sw.port}</div>` +
+    swHtml = `<div><b>${esc(sw.productName || 'ATEM')}</b> at ${swWhere}</div>` +
       `<div><b>On air:</b> input ${sw.program} (${esc(sw.programName || '')})</div>` +
       `<div><b>Preview:</b> input ${sw.preview} (${esc(sw.previewName || '')})</div>` +
       (t ? `<div class="note">Last test ${esc(t.testedAt || '')}: ${t.ok ? '✔ OK' : '✘ ' + esc(t.message)}</div>` : '');
   } else {
     const t = sw.test;
-    swHtml = `<div><b>Configured:</b> ${esc(sw.address)}:${sw.port} — ${sw.enabled ? 'control ON' : 'control OFF'}</div>` +
+    swHtml = `<div><b>Configured:</b> ${swWhere} — ${sw.enabled ? 'control ON' : 'control OFF'}</div>` +
       (t ? `<div><b>Connection test:</b> ${t.ok ? '✔ OK — ' + esc(t.message) : '✘ FAILED — ' + esc(t.message)}</div><div class="note">Tested ${esc(t.testedAt || '')}</div>` : '<div><b>Connection test:</b> running…</div>');
   }
   if (sw.movedHint) {
