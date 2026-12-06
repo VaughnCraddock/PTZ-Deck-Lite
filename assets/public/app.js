@@ -1,0 +1,844 @@
+'use strict';
+let settings = null, models = {}, status = {}, selected = 0, previewVer = 0, cameraTypes = {}, capabilities = {};
+
+const $ = (id) => document.getElementById(id);
+const ACTION_LABEL = {
+  'none': 'Nothing', 'preset-recall': 'Recall preset', 'preset-save': 'SAVE preset', 'home': 'Home',
+  'move-up': 'Move ▲', 'move-down': 'Move ▼', 'move-left': 'Move ◀', 'move-right': 'Move ▶',
+  'move-up-left': 'Move ↖', 'move-up-right': 'Move ↗', 'move-down-left': 'Move ↙', 'move-down-right': 'Move ↘',
+  'zoom-in': 'Zoom in', 'zoom-out': 'Zoom out', 'focus-in': 'Focus in', 'focus-out': 'Focus out',
+  'position-recall': 'Go to position', 'position-save': 'Capture position', 'osc-custom': 'Custom OSC',
+  'serial-send': 'Serial cmd',
+  'window-show': '🪟 Window FS', 'window-toggle': '🪟 Win Toggle',
+};
+const QUICK = [
+  { label: '▲ Up', symbol: '▲', color: '#333333', action: { type: 'move-up', panSpeed: 10, tiltSpeed: 10 }, text: 'Up' },
+  { label: '▼ Down', symbol: '▼', color: '#333333', action: { type: 'move-down', panSpeed: 10, tiltSpeed: 10 }, text: 'Down' },
+  { label: '◀ Left', symbol: '◀', color: '#333333', action: { type: 'move-left', panSpeed: 10, tiltSpeed: 10 }, text: 'Left' },
+  { label: '▶ Right', symbol: '▶', color: '#333333', action: { type: 'move-right', panSpeed: 10, tiltSpeed: 10 }, text: 'Right' },
+  { label: 'Zoom +', symbol: '+', color: '#333333', action: { type: 'zoom-in', speed: 5 }, text: 'Zoom In' },
+  { label: 'Zoom −', symbol: '−', color: '#333333', action: { type: 'zoom-out', speed: 5 }, text: 'Zoom Out' },
+  { label: '⌂ Home', symbol: '⌂', color: '#555555', action: { type: 'home' }, text: 'Home' },
+  { label: 'Preset…', symbol: '', color: '#1f6feb', action: { type: 'preset-recall', preset: 1 }, text: 'Preset 1' },
+  { label: '🎤 Stand ▲ Raise', symbol: '▲', color: '#7a4b00', action: { type: 'serial-send', serialDown: 'FWD', serialUp: 'STOP', serialEncoding: 'text', serialEol: 'lf' }, text: 'Mic Up' },
+  { label: '🎤 Stand ▼ Lower', symbol: '▼', color: '#7a4b00', action: { type: 'serial-send', serialDown: 'REV', serialUp: 'STOP', serialEncoding: 'text', serialEol: 'lf' }, text: 'Mic Down' },
+  { label: '🎤 Stand ■ Stop', symbol: '■', color: '#8b0000', action: { type: 'serial-send', serialDown: 'STOP', serialUp: '', serialEncoding: 'text', serialEol: 'lf' }, text: 'Mic Stop' },
+  { label: '🪟 JW Library Fullscreen', symbol: '🪟', color: '#1f6feb', action: { type: 'window-show', winApp: 'jwlibrary' }, text: 'JW Library' },
+  { label: '🪟 Zoom Toggle', symbol: '🪟', color: '#2d8cff', action: { type: 'window-toggle', winApp: 'zoom', winApp2: 'jwlibrary' }, text: 'Zoom' },
+];
+
+function getButton(key) {
+  let b = settings.buttons.find(x => x.key === key);
+  if (!b) { b = { key, label: '', symbol: '', color: '#111111', textColor: '#ffffff', image: '', action: { type: 'none' } }; settings.buttons.push(b); }
+  if (!b.action) b.action = { type: 'none' };
+  return b;
+}
+
+async function api(path, body) {
+  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+  const res = await fetch(path, opt);
+  return res.json();
+}
+
+function renderGrid() {
+  const model = models[settings.deckModel];
+  const grid = $('grid');
+  grid.style.gridTemplateColumns = `repeat(${model.columns}, 1fr)`;
+  grid.innerHTML = '';
+  for (let k = 0; k < model.keyCount; k++) {
+    const b = getButton(k);
+    const cell = document.createElement('div');
+    cell.className = 'cell' + (k === selected ? ' selected' : '') + (status.lastPressed === k ? ' active' : '');
+    cell.innerHTML = `<img src="/api/preview/${k}?v=${previewVer}" alt=""><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}${b.action.type.startsWith('preset') ? ' ' + (b.action.preset ?? '') : ''}${b.action.type === 'position-recall' ? ' (' + (b.action.posPan ?? 0) + ',' + (b.action.posTilt ?? 0) + ',' + (b.action.posZoom ?? 0) + ')' : ''}</div>`;
+    cell.onclick = () => { selected = k; renderGrid(); renderEditor(); };
+    grid.appendChild(cell);
+  }
+}
+
+function renderEditor() {
+  const b = getButton(selected);
+  $('edKey').textContent = '#' + (selected + 1);
+  $('bLabel').value = b.label || '';
+  $('bSymbol').value = b.symbol || '';
+  $('bColor').value = b.color || '#111111';
+  $('bTextColor').value = b.textColor || '#ffffff';
+  $('imageName').textContent = b.image ? ('Current picture: ' + b.image) : 'No picture — solid color is used';
+  $('bPreview').src = `/api/preview/${selected}?v=${previewVer}`;
+  $('bActionType').value = b.action.type || 'none';
+  $('bPreset').value = b.action.preset ?? 1;
+  $('bPosPan').value = b.action.posPan ?? 0;
+  $('bPosTilt').value = b.action.posTilt ?? 0;
+  $('bPosZoom').value = b.action.posZoom ?? 0;
+  $('bOscAddress').value = b.action.oscAddress || '';
+  $('bOscArgs').value = b.action.oscArgs || '';
+  $('bSerialDown').value = b.action.serialDown || '';
+  $('bSerialUp').value = b.action.serialUp || '';
+  $('bSerialEnc').value = b.action.serialEncoding || 'text';
+  $('bSerialEol').value = b.action.serialEol || 'lf';
+  $('bPanSpeed').value = b.action.panSpeed ?? 10;
+  $('bSpeed').value = b.action.speed ?? 5;
+  $('bNudge').checked = !!b.action.nudge;
+  $('bPulseMs').value = b.action.pulseMs ?? 120;
+  $('bWinAppA').value = b.action.winApp || 'jwlibrary';
+  $('bWinProcessA').value = b.action.winProcess || '';
+  $('bWinTitleA').value = b.action.winTitle || '';
+  $('bWinAppB').value = b.action.winApp2 || 'jwlibrary';
+  $('bWinProcessB').value = b.action.winProcess2 || '';
+  $('bWinTitleB').value = b.action.winTitle2 || '';
+  if (b.action.winDisplay != null) $('bWinDisplay').value = String(b.action.winDisplay);
+  updateActionRows();
+  $('edMsg').textContent = '';
+}
+
+function camCaps() { return capabilities[settings.camera.type] || capabilities['ptzoptics-http'] || []; }
+function actionAllowed(type) {
+  const caps = camCaps();
+  if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-')) return true;
+  if (type.startsWith('move-')) return caps.includes('move');
+  if (type.startsWith('zoom-')) return caps.includes('zoom');
+  if (type.startsWith('focus-')) return caps.includes('focus');
+  return caps.includes(type);
+}
+function refreshActionOptions() {
+  const sel = $('bActionType');
+  const cur = sel.value;
+  for (const opt of sel.options) opt.disabled = !actionAllowed(opt.value);
+  if (cur && !actionAllowed(cur)) sel.value = 'none';
+}
+function updateActionRows() {
+  const t = $('bActionType').value;
+  $('rowPreset').style.display = t.startsWith('preset') ? '' : 'none';
+  $('rowPosition').style.display = t.startsWith('position') ? '' : 'none';
+  $('rowOsc').style.display = t === 'osc-custom' ? '' : 'none';
+  $('rowSerial').style.display = t === 'serial-send' ? '' : 'none';
+  $('rowWinDisplay').style.display = t.startsWith('window-') ? '' : 'none';
+  $('rowWinA').style.display = t.startsWith('window-') ? '' : 'none';
+  $('rowWinB').style.display = t === 'window-toggle' ? '' : 'none';
+  $('winALabel').textContent = t === 'window-toggle'
+    ? 'Toggle: this window takes over the program display on the first press, and parks minimized on the main display on the second.'
+    : 'This window goes fullscreen on the program display when pressed.';
+  $('winCustomA').style.display = $('bWinAppA').value === 'custom' ? '' : 'none';
+  $('winCustomB').style.display = $('bWinAppB').value === 'custom' ? '' : 'none';
+  $('rowSpeed').style.display = (t.startsWith('move') || t.startsWith('zoom') || t.startsWith('focus')) ? '' : 'none';
+  $('rowNudge').style.display = (t.startsWith('move') || t.startsWith('zoom') || t.startsWith('focus')) ? '' : 'none';
+  $('saveWarn').hidden = t !== 'preset-save';
+  if (t === 'position-save') {
+    $('saveWarn').hidden = false;
+    $('saveWarn').textContent = 'On press, this captures the camera\'s current position and turns this button into a "go to position" button with those numbers.';
+  } else {
+    $('saveWarn').textContent = '⚠ SAVE actions overwrite the camera shot stored on that preset number the moment the button is pressed. That\'s why this button is red by default.';
+  }
+}
+
+function applyEditor(saveNow) {
+  const b = getButton(selected);
+  b.label = $('bLabel').value; b.symbol = $('bSymbol').value;
+  b.color = $('bColor').value; b.textColor = $('bTextColor').value;
+  b.action = { type: $('bActionType').value, preset: parseInt($('bPreset').value || '1', 10), panSpeed: parseInt($('bPanSpeed').value || '10', 10), tiltSpeed: parseInt($('bPanSpeed').value || '10', 10), speed: parseInt($('bSpeed').value || '5', 10),
+    posPan: parseInt($('bPosPan').value || '0', 10), posTilt: parseInt($('bPosTilt').value || '0', 10), posZoom: parseInt($('bPosZoom').value || '0', 10),
+    oscAddress: $('bOscAddress').value, oscArgs: $('bOscArgs').value,
+    serialDown: $('bSerialDown').value, serialUp: $('bSerialUp').value, serialEncoding: $('bSerialEnc').value, serialEol: $('bSerialEol').value };
+  if (b.action.type.startsWith('move') || b.action.type.startsWith('zoom') || b.action.type.startsWith('focus')) {
+    if ($('bNudge').checked) {
+      b.action.nudge = true;
+      b.action.pulseMs = parseInt($('bPulseMs').value || '120', 10);
+    }
+  }
+  if (b.action.type.startsWith('window-')) {
+    b.action.winApp = $('bWinAppA').value;
+    b.action.winProcess = $('bWinProcessA').value;
+    b.action.winTitle = $('bWinTitleA').value;
+    b.action.winApp2 = $('bWinAppB').value;
+    b.action.winProcess2 = $('bWinProcessB').value;
+    b.action.winTitle2 = $('bWinTitleB').value;
+    const d = parseInt($('bWinDisplay').value || '0', 10);
+    if (d > 0) b.action.winDisplay = d;
+  }
+  if (saveNow) return saveAll();
+}
+
+function collectCamera() {
+  const c = { ...(settings.camera || {}) };
+  c.name = $('camName').value;
+  c.type = $('camType').value;
+  c.ip = $('camIp').value.trim();
+  c.port = parseInt($('camPort').value || '80', 10);
+  if (c.type === 'visca-ip') {
+    c.ip = $('vipIp').value.trim();
+    c.port = parseInt($('vipPort').value || '52381', 10);
+  }
+  if (c.type === 'onvif') {
+    c.ip = $('onfIp').value.trim();
+    c.port = parseInt($('onfPort').value || '80', 10);
+    c.username = $('onfUser').value; c.password = $('onfPass').value;
+  }
+  c.previewUrl = $('camPreviewUrl').value.trim();
+  c.streamUsername = $('camStreamUser').value;
+  c.streamPassword = $('camStreamPass').value;
+  // Each camera type's own panel wins for its credentials: the ONVIF
+  // panel was already read above for onvif; the generic (PTZOptics)
+  // panel applies to ptzoptics-http and, as before, to every other
+  // type. Unconditionally overwriting here used to silently discard
+  // ONVIF credential edits.
+  if (c.type !== 'onvif') { c.username = $('camUser').value; c.password = $('camPass').value; }
+  c.comPort = $('camComPortCustom').value.trim() || $('camComPort').value || '';
+  c.baud = parseInt($('camBaud').value || '9600', 10);
+  c.address = parseInt($('camAddress').value || '1', 10);
+  c.device = $('camDeviceCustom').value.trim() || $('camDevice').value || '';
+  c.oscHost = $('camOscHost').value.trim() || '127.0.0.1';
+  c.oscPort = parseInt($('camOscPort').value || '0', 10);
+  c.addrPosition = $('camAddrPosition').value; c.addrXY = $('camAddrXY').value; c.addrZoom = $('camAddrZoom').value;
+  c.addrCenter = $('camAddrCenter').value; c.addrPos = $('camAddrPos').value; c.addrStore = $('camAddrStore').value;
+  if (c.type === 'visca-ip') c.address = parseInt($('vipAddress').value || '1', 10);
+  return c;
+}
+function applyCameraToForm() {
+  const c = settings.camera || {};
+  $('camName').value = c.name || '';
+  $('camType').value = c.type || 'ptzoptics-http';
+  $('camIp').value = c.ip || ''; $('camPort').value = c.port || 80;
+  $('vipIp').value = c.ip || ''; $('vipPort').value = (c.type === 'visca-ip' && c.port && c.port !== 80) ? c.port : 52381; $('vipAddress').value = c.address || 1;
+  $('camUser').value = c.username || ''; $('camPass').value = c.password || '';
+  $('camComPortCustom').value = c.comPort || ''; $('camAddress').value = c.address || 1;
+  $('camBaud').value = String(c.baud || 9600);
+  $('camDeviceCustom').value = c.device || '';
+  $('camOscHost').value = c.oscHost || '127.0.0.1'; $('camOscPort').value = c.oscPort || '';
+  $('camAddrPosition').value = c.addrPosition || '/POSITION'; $('camAddrXY').value = c.addrXY || '/XY';
+  $('camAddrZoom').value = c.addrZoom || '/ZOOM'; $('camAddrCenter').value = c.addrCenter || '/CENTER';
+  $('camAddrPos').value = c.addrPos || '/POS'; $('camAddrStore').value = c.addrStore || '/STORE';
+  $('onfIp').value = c.ip || ''; $('onfPort').value = (c.type === 'onvif' && c.port) ? c.port : 80;
+  $('onfUser').value = c.username || ''; $('onfPass').value = c.password || '';
+  $('camPreviewUrl').value = c.previewUrl || '';
+  $('camStreamUser').value = c.streamUsername || ''; $('camStreamPass').value = c.streamPassword || '';
+  renderCamPanel();
+  loadOnvifPresets();
+}
+function renderCamPanel() {
+  const type = $('camType').value;
+  for (const id of Object.keys(cameraTypes)) {
+    const el = $('panel-' + id);
+    if (el) el.style.display = id === type ? '' : 'none';
+  }
+  const scan = $('scanPanel');
+  if (scan) scan.style.display = ''; // v2: the protocol-aware scanner serves every camera type
+  if (type === 'onvif') loadOnvifPresets();
+  if (status.cameraStatus && status.cameraType === type) $('camStatus').textContent = status.cameraStatus.message || '';
+  refreshActionOptions();
+}
+async function loadPorts() {
+  try {
+    const r = await api('/api/serial-ports');
+    const sel = $('camComPort');
+    const cur = settings.camera.comPort || '';
+    sel.innerHTML = '<option value="">— pick a port —</option>' + (r.ports || []).map(x => `<option value="${esc(x.path)}">${esc(x.label)}</option>`).join('');
+    if (cur && (r.ports || []).some(x => x.path === cur)) { sel.value = cur; $('camComPortCustom').value = ''; }
+  } catch (e) { /* serial listing optional */ }
+}
+async function loadUvcDevices() {
+  try {
+    const r = await api('/api/uvc-devices');
+    const sel = $('camDevice');
+    sel.innerHTML = '<option value="">— pick a device —</option>' + (r.devices || []).map(x => `<option value="${esc(x.path)}">${esc(x.label)}</option>`).join('');
+    if (!r.devices || !r.devices.length) sel.innerHTML = '<option value="">No /dev/video devices listed</option>';
+  } catch (e) { /* optional */ }
+}
+
+function collectSerialDevice() {
+  const d = { ...(settings.serialDevice || {}) };
+  d.name = $('sdName').value;
+  d.comPort = $('sdPortCustom').value.trim() || $('sdPort').value || d.comPort || 'COM3';
+  d.baud = parseInt($('sdBaud').value || '9600', 10);
+  return d;
+}
+function applySerialDeviceToForm() {
+  const d = settings.serialDevice || { name: 'Mic Stand (Arduino)', comPort: 'COM3', baud: 9600 };
+  $('sdName').value = d.name || '';
+  $('sdBaud').value = d.baud || 9600;
+  $('sdPortCustom').value = '';
+  const sel = $('sdPort');
+  if (![...sel.options].some(o => o.value === d.comPort)) {
+    const o = document.createElement('option'); o.value = d.comPort; o.textContent = d.comPort; sel.appendChild(o);
+  }
+  sel.value = d.comPort;
+}
+
+// ---- full settings for the Settings editor (security fix) ----
+// /api/bootstrap hands every view a REDACTED settings copy (camera
+// passwords blanked). Only the Settings view may see the real values:
+// it fetches them from /api/editor-settings when opened, and that
+// full copy becomes the base for every save, so a redacted value can
+// never overwrite a stored password with a blank.
+let editorSettingsLoaded = false;
+async function loadEditorSettings() {
+  const data = await api('/api/editor-settings');
+  if (!data || !data.settings) return false;
+  settings = data.settings;
+  editorSettingsLoaded = true;
+  const sel = $('deckModel'); if (sel) sel.value = settings.deckModel;
+  $('brightness').value = settings.brightness ?? 80; $('brightnessVal').textContent = (settings.brightness ?? 80) + '%';
+  const sp = $('startupPreset'); if (sp && sp.options.length) sp.value = String(settings.startupPreset ?? 1);
+  applyCameraToForm();
+  applySerialDeviceToForm();
+  return true;
+}
+
+async function saveAll() {
+  if (!editorSettingsLoaded) {
+    // Never save from a redacted bootstrap copy: load the full
+    // editor settings first, and refuse the save if that fails
+    // rather than blanking the stored camera passwords.
+    let ok = false;
+    try { ok = await loadEditorSettings(); } catch (e) { /* handled below */ }
+    if (!ok) { $('status').textContent = 'Save cancelled: the full settings could not be loaded, so nothing was overwritten.'; return; }
+  }
+  settings.camera = collectCamera();
+  settings.serialDevice = collectSerialDevice();
+  settings.deckModel = $('deckModel').value;
+  settings.brightness = parseInt($('brightness').value, 10);
+  settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
+  const r = await api('/api/settings', settings);
+  previewVer++;
+  $('status').textContent = r.ok ? 'Saved ✔ — deck repainted.' : ('Save failed: ' + r.error);
+  renderGrid(); renderEditor(); renderLiveGrids();
+}
+
+async function loadWinLists() {
+  try {
+    const d = await api('/api/displays');
+    const sel = $('bWinDisplay');
+    const cur = sel.value;
+    const list = (d && d.displays) || [];
+    sel.innerHTML = list.length
+      ? list.map(x => `<option value="${x.index}">Display ${x.index} — ${x.width}×${x.height}${x.primary ? ' (main)' : ''}</option>`).join('')
+      : '<option value="">No displays found — first side display is used</option>';
+    if (cur) sel.value = cur;
+  } catch (e) { /* window control is optional */ }
+  try {
+    const w = await api('/api/windows');
+    const wins = (w && w.windows) || [];
+    for (const suffix of ['A', 'B']) {
+      const pick = $('bWinPick' + suffix);
+      const cur = pick.value;
+      pick.innerHTML = '<option value="">— pick an open window —</option>' + wins.map((x, i) =>
+        `<option value="${i}">${esc(x.process || '?')} — ${esc((x.title || '').slice(0, 60))}</option>`).join('');
+      pick._wins = wins;
+      if (cur) pick.value = cur;
+    }
+  } catch (e) { /* window control is optional */ }
+}
+function winPickChanged(suffix) {
+  const pick = $('bWinPick' + suffix);
+  const wins = pick._wins || [];
+  const w = wins[parseInt(pick.value || '-1', 10)];
+  if (!w) return;
+  $('bWinProcess' + suffix).value = w.process || '';
+  $('bWinTitle' + suffix).value = '';
+}
+
+function updateCamLink() {
+  const ip = $('camIp').value.trim();
+  const port = parseInt($('camPort').value || '80', 10);
+  const href = ip ? `http://${ip}${port && port !== 80 ? ':' + port : ''}/` : '#';
+  $('camLink').href = href;
+  $('camLink').textContent = ip ? `Camera web page (${ip})` : 'Camera web page';
+}
+
+async function postCameraNow() {
+  const sent = collectCamera();
+  const r = await api('/api/camera', sent);
+  if (r.ok) {
+    // The response camera is REDACTED (passwords come back only as
+    // passwordSet booleans), so do NOT adopt it wholesale — keep the
+    // values we just sent, which are the ones now stored.
+    settings.camera = sent;
+    status.cameraStatus = r.cameraStatus; status.cameraType = sent.type; updateCamLink(); renderCamPanel();
+  }
+  return r;
+}
+
+async function loadSubnets() {
+  try {
+    const r = await api('/api/subnets');
+    const sel = $('scanSubnet');
+    sel.innerHTML = (r.subnets || []).map(s => `<option value="${esc(s.subnet)}">${esc(s.cidr)} — this PC is ${esc(s.address)} (${esc(s.interface)})</option>`).join('');
+    if (!r.subnets || !r.subnets.length) sel.innerHTML = '<option value="">No subnet detected — type one →</option>';
+  } catch (e) { /* scanner info optional */ }
+}
+
+function renderScanResults(results) {
+  const div = $('scanResults');
+  if (!results.length) { div.innerHTML = '<p>No devices answered in that subnet.</p>'; return; }
+  div.innerHTML = '';
+  const table = document.createElement('table');
+  table.innerHTML = '<tr><th>IP</th><th>What it looks like</th><th>Protocols</th><th>Streams found</th><th></th><th></th></tr>';
+  results.forEach(r => {
+    const tr = document.createElement('tr');
+    if (r.likelyPtzOptics) tr.style.background = '#e6ffed';
+    const name = r.cameraName || r.title || r.model || '';
+    tr.innerHTML = `<td><b>${esc(r.ip)}</b></td><td>${esc(r.kind)}${name ? ' — ' + esc(name) : ''}</td><td>${esc((r.protocols || []).join(', '))}</td><td>${(r.streamUrls || []).map(u => esc(u)).join('<br>')}</td>`;
+    const tdOpen = document.createElement('td');
+    tdOpen.innerHTML = r.webUrl ? `<a href="${esc(r.webUrl)}" target="_blank" rel="noopener">Open its web page</a>` : '';
+    const tdUse = document.createElement('td');
+    const btn = document.createElement('button');
+    btn.textContent = 'Use this camera';
+    btn.onclick = async () => {
+      // Fill the form from the finding, then apply it live.
+      const proto = r.protocols || [];
+      let type = 'ptzoptics-http';
+      if (proto.includes('onvif')) type = 'onvif';
+      else if (proto.includes('visca-ip')) type = 'visca-ip';
+      $('camType').value = type;
+      settings.camera.type = type;
+      if (type === 'visca-ip') { $('vipIp').value = r.ip; if (r.viscaPort) $('vipPort').value = r.viscaPort; }
+      else if (type === 'onvif') { $('onfIp').value = r.ip; if (r.onvifPort) $('onfPort').value = r.onvifPort; $('camIp').value = r.ip; }
+      else { $('camIp').value = r.ip; $('camPort').value = 80; }
+      if (r.streamUrls && r.streamUrls.length) $('camPreviewUrl').value = r.streamUrls[r.streamUrls.length - 1];
+      renderCamPanel();
+      const res = await postCameraNow();
+      if (res.ok) {
+        // postCameraNow covers ip/port/type; persist the preview URL too.
+        settings.camera.previewUrl = $('camPreviewUrl').value.trim();
+        await api('/api/camera', { previewUrl: settings.camera.previewUrl });
+        $('camTestResult').textContent = `✔ Camera target is now ${r.ip} (${type}) — effective immediately.`;
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      } else $('camTestResult').textContent = 'Could not set camera: ' + res.error;
+    };
+    tdUse.appendChild(btn);
+    tr.appendChild(tdOpen); tr.appendChild(tdUse);
+    table.appendChild(tr);
+  });
+  div.appendChild(table);
+}
+
+async function refreshStatus() {
+  status = await api('/api/status');
+  const deckTxt = status.deck.connected ? `Stream Deck connected: ${status.deck.model || 'device'} (${status.deck.keyCount || '?'} keys)` : 'No Stream Deck found — running in SIMULATION mode (buttons on this page still fire the camera via Test).';
+  $('status').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''} ${status.message || ''}`;
+  if (status.cameraType === ($('camType') ? $('camType').value : '')) renderCamPanel();
+  renderDash();
+}
+
+async function init() {
+  const data = await api('/api/bootstrap');
+  settings = data.settings; models = data.models; status = data.status;
+  editorSettingsLoaded = false; // bootstrap is the redacted copy
+  if (data.version) $('appVersion').textContent = 'v' + data.version;
+  cameraTypes = data.cameraTypes || {}; capabilities = data.capabilities || {};
+  const ct = $('camType');
+  ct.innerHTML = Object.entries(cameraTypes).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
+  const sel = $('deckModel');
+  sel.innerHTML = Object.values(models).map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+  sel.value = settings.deckModel;
+  applyCameraToForm();
+  loadPorts(); loadUvcDevices();
+  // serial-device port list mirrors the VISCA port list
+  try {
+    const r = await api('/api/serial-ports');
+    const ports = r.ports || [];
+    $('sdPort').innerHTML = ports.length ? ports.map(p => `<option value="${esc(p.path)}">${esc(p.path)}${p.manufacturer ? ' — ' + esc(p.manufacturer) : ''}</option>`).join('') : '<option value="">No serial ports found</option>';
+  } catch (e) { /* optional */ }
+  applySerialDeviceToForm();
+  $('sdRefresh').onclick = () => init().catch(() => {});
+  $('brightness').value = settings.brightness ?? 80; $('brightnessVal').textContent = (settings.brightness ?? 80) + '%';
+  const sp = $('startupPreset');
+  sp.innerHTML = '<option value="0">None — don\'t move the camera</option>' +
+    Array.from({ length: 32 }, (_, i) => `<option value="${i + 1}">Preset ${i + 1}</option>`).join('');
+  sp.value = String(settings.startupPreset ?? 1);
+  $('quickPick').innerHTML = '';
+  QUICK.forEach(q => {
+    const btn = document.createElement('button');
+    btn.textContent = q.label;
+    btn.onclick = () => {
+      const b = getButton(selected);
+      let action = JSON.parse(JSON.stringify(q.action));
+      if (action.type === 'preset-recall' && !actionAllowed('preset-recall') && actionAllowed('position-recall')) {
+        action = { type: 'position-recall', posPan: 0, posTilt: 0, posZoom: 0 };
+      }
+      b.symbol = q.symbol; b.color = q.color; b.label = q.text; b.action = action;
+      renderEditor();
+    };
+    $('quickPick').appendChild(btn);
+  });
+  updateCamLink();
+  loadWinLists();
+  loadSubnets();
+  renderGrid(); renderEditor(); refreshStatus();
+  setInterval(refreshStatus, 5000);
+}
+
+$('deckModel').onchange = () => { settings.deckModel = $('deckModel').value; renderGrid(); };
+$('brightness').oninput = () => { $('brightnessVal').textContent = $('brightness').value + '%'; };
+$('bActionType').onchange = updateActionRows;
+$('bWinAppA').onchange = updateActionRows;
+$('bWinAppB').onchange = updateActionRows;
+$('bWinPickA').onchange = () => winPickChanged('A');
+$('bWinPickB').onchange = () => winPickChanged('B');
+$('winRefresh').onclick = () => loadWinLists();
+$('applyBtn').onclick = async () => { await applyEditor(true); $('edMsg').textContent = 'Applied + saved ✔'; };
+$('saveTop').onclick = saveAll;
+$('repaint').onclick = async () => { await api('/api/repaint', {}); $('status').textContent = 'Deck repainted.'; };
+$('clearBtn').onclick = async () => {
+  const b = getButton(selected);
+  Object.assign(b, { label: '', symbol: '', color: '#111111', textColor: '#ffffff', image: '', action: { type: 'none' } });
+  await saveAll();
+};
+$('testBtn').onclick = async () => {
+  await applyEditor(true);
+  const r = await api('/api/test-button', { key: selected });
+  // momentary controls also need the UP (stop) half
+  await api('/api/test-button', { key: selected, phase: 'up' });
+  $('edMsg').textContent = r.camera && r.camera.ok ? 'Sent to camera ✔' : ('Camera result: ' + JSON.stringify(r.camera || r));
+  refreshStatus();
+};
+$('camIp').oninput = updateCamLink;
+$('camPort').oninput = updateCamLink;
+$('useCamNow').onclick = async () => {
+  const r = await postCameraNow();
+  $('camTestResult').textContent = r.ok ? '✔ Camera updated — effective immediately, no restart. ' + ((r.cameraStatus && r.cameraStatus.message) || '') : ('Could not set camera: ' + r.error);
+};
+$('camType').onchange = () => { settings.camera.type = $('camType').value; renderCamPanel(); };
+$('refreshPorts').onclick = loadPorts;
+$('captureBtn').onclick = async () => {
+  await postCameraNow();
+  const r = await api('/api/capture-position', {});
+  if (r.ok && r.position) {
+    $('bPosPan').value = r.position.pan; $('bPosTilt').value = r.position.tilt; $('bPosZoom').value = r.position.zoom;
+    const sel = $('bActionType');
+    if (sel.value === 'position-save') sel.value = 'position-recall';
+    updateActionRows();
+    $('edMsg').textContent = `Captured position ✔ pan=${r.position.pan} tilt=${r.position.tilt} zoom=${r.position.zoom} — Apply to save it on this button.`;
+  } else $('edMsg').textContent = 'Capture failed: ' + (r.error || 'unknown');
+};
+$('scanBtn').onclick = async () => {
+  const custom = $('scanSubnetCustom').value.trim();
+  const subnet = custom || $('scanSubnet').value;
+  $('scanStatus').textContent = `Scanning ${subnet}.0/24 — checking .1 to .254, this can take up to about 30 seconds…`;
+  $('scanBtn').disabled = true;
+  try {
+    const r = await api('/api/scan', { subnet });
+    if (r.ok) {
+      $('scanStatus').textContent = `Done — ${r.results.length} device(s) answered on ${r.subnet}.0/24 in ${Math.round(r.scannedMs / 100) / 10}s. Green rows look like PTZOptics cameras.`;
+      renderScanResults(r.results);
+    } else $('scanStatus').textContent = 'Scan failed: ' + (r.error || 'unknown');
+  } catch (e) { $('scanStatus').textContent = 'Scan failed: ' + e; }
+  $('scanBtn').disabled = false;
+};
+$('testCam').onclick = async () => {
+  await postCameraNow();
+  $('camTestResult').textContent = 'Testing…';
+  const r = await api('/api/camera-test', {});
+  $('camTestResult').textContent = r.ok ? `Camera OK ✔ ${r.status ? '(HTTP ' + r.status + ')' : ''} ${r.info || ''}` : ('No answer: ' + (r.error || r.info || 'unreachable'));
+};
+$('bImageFile').onchange = async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const data = String(reader.result).split(',')[1];
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
+    const r = await api('/api/upload', { key: selected, ext, data });
+    if (r.ok) { getButton(selected).image = r.filename; await saveAll(); }
+    else $('edMsg').textContent = 'Upload failed: ' + r.error;
+  };
+  reader.readAsDataURL(file);
+};
+$('removeImage').onclick = async () => { getButton(selected).image = ''; await saveAll(); };
+$('exportBtn').onclick = async () => {
+  // Export is POST-only now (so the cross-site request guard covers
+  // it); fetch the backup and hand it to the browser as a download.
+  try {
+    const res = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!res.ok) throw new Error('export answered ' + res.status);
+    const blob = await res.blob();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'ptz-deck-lite-settings.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  } catch (e) { alert('Export failed: ' + e.message); }
+};
+$('importFile').onchange = async (e) => {
+  const file = e.target.files[0]; if (!file) return;
+  const text = await file.text();
+  try {
+    const r = await api('/api/settings', JSON.parse(text));
+    if (r.ok) location.reload(); else alert('Import failed: ' + r.error);
+  } catch (err) { alert('That file is not valid settings JSON'); }
+};
+
+async function refreshLog() {
+  const box = $('logBox');
+  if (!box) return;
+  try {
+    const r = await api('/api/log');
+    const events = (r && r.events) || [];
+    box.textContent = events.length ? events.map(e => `${e.time}  ${e.text}`).join('\n') : '(no activity yet — press a button or use Test)';
+  } catch (e) { /* the log is best-effort; never break the editor over it */ }
+}
+$('logClear').onclick = async () => { await api('/api/log-clear', {}); refreshLog(); };
+setInterval(refreshLog, 1000);
+
+init();
+refreshLog();
+
+// ================= v2.0.0: views, live grids, dashboard, preview =================
+let currentView = 'dashboard';
+const heldKeys = new Set();
+let hbTimer = null, snapTimer = null, mseObj = null;
+
+function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+
+async function showView(name) {
+  currentView = name;
+  for (const v of ['dashboard', 'buttons', 'settings']) {
+    $('view-' + v).hidden = v !== name;
+  }
+  document.querySelectorAll('#viewNav .viewbtn').forEach(b => b.classList.toggle('active', b.dataset.view === name));
+  if (name === 'dashboard' || name === 'buttons') {
+    // Live mirror: refetch the latest settings so the grids always
+    // match what Settings saved most recently.
+    try {
+      const data = await api('/api/bootstrap');
+      settings = data.settings; models = data.models; status = data.status;
+      editorSettingsLoaded = false; // bootstrap is the redacted copy
+      cameraTypes = data.cameraTypes || cameraTypes; capabilities = data.capabilities || capabilities;
+    } catch (e) { /* keep what we have */ }
+    renderLiveGrids();
+    if (name === 'dashboard') startPreview(); else stopPreview();
+  } else {
+    stopPreview();
+    // Settings view: load the FULL settings (passwords included)
+    // from the editor-only endpoint before rendering the editor, so
+    // the form shows the stored values and saves build on them.
+    try { await loadEditorSettings(); } catch (e) { /* keep the redacted copy; saveAll refuses to save from it */ }
+    renderGrid(); renderEditor();
+  }
+}
+document.querySelectorAll('#viewNav .viewbtn').forEach(b => { b.onclick = () => showView(b.dataset.view); });
+
+// ---- live control grids (dashboard + buttons-only) ----
+function startHB() {
+  if (hbTimer) return;
+  hbTimer = setInterval(() => { heldKeys.forEach(k => api('/api/key-heartbeat', { index: k }).catch(() => {})); }, 500);
+}
+function stopHB() { if (hbTimer && !heldKeys.size) { clearInterval(hbTimer); hbTimer = null; } }
+function webKeyDown(k) {
+  if (heldKeys.has(k)) return;
+  heldKeys.add(k);
+  api('/api/key', { index: k, down: true }).catch(() => {});
+  startHB();
+  markLiveActive();
+}
+function webKeyUp(k) {
+  if (!heldKeys.delete(k)) return;
+  api('/api/key', { index: k, down: false }).catch(() => {});
+  stopHB();
+}
+function releaseAllKeys() { [...heldKeys].forEach(webKeyUp); }
+window.addEventListener('blur', releaseAllKeys);
+window.addEventListener('pagehide', releaseAllKeys);
+document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAllKeys(); });
+
+function markLiveActive() {
+  document.querySelectorAll('.livecell').forEach(c => {
+    const k = parseInt(c.dataset.key, 10);
+    c.classList.toggle('active', status.lastPressed === k);
+  });
+}
+function buildLiveGrid(el) {
+  if (!el || !settings || !models[settings.deckModel]) return;
+  const model = models[settings.deckModel];
+  el.style.gridTemplateColumns = `repeat(${model.columns}, 1fr)`;
+  el.innerHTML = '';
+  for (let k = 0; k < model.keyCount; k++) {
+    const b = getButton(k);
+    const cell = document.createElement('div');
+    cell.className = 'cell livecell';
+    cell.dataset.key = k;
+    cell.innerHTML = `<img src="/api/preview/${k}?v=${previewVer}" alt=""><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}</div>`;
+    cell.addEventListener('pointerdown', (e) => { e.preventDefault(); cell.setPointerCapture(e.pointerId); webKeyDown(k); });
+    const up = (e) => { e.preventDefault(); webKeyUp(k); };
+    cell.addEventListener('pointerup', up);
+    cell.addEventListener('pointercancel', up);
+    cell.addEventListener('lostpointercapture', () => webKeyUp(k));
+    cell.addEventListener('contextmenu', (e) => e.preventDefault());
+    el.appendChild(cell);
+  }
+  markLiveActive();
+}
+function renderLiveGrids() { buildLiveGrid($('dashGrid')); buildLiveGrid($('btnGrid')); }
+
+// ---- dashboard status cards ----
+function renderDash() {
+  if (!$('dashVersion')) return;
+  $('dashVersion').textContent = status.version ? 'v' + status.version : '';
+  const fv = $('footVersion'); if (fv) fv.textContent = status.version ? 'Version ' + status.version : '';
+  const d = status.deck || {};
+  const deckTxt = d.connected ? `Stream Deck connected: ${d.model || 'device'} (${d.keyCount || '?'} keys)` : 'No Stream Deck found — web controls still work.';
+  $('dashStatus').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''}`;
+  $('dashNet').textContent = status.allowNetworkAccess
+    ? `Network access ON — on phones/tablets on this network open http://${location.hostname}:${location.port || 8088}`
+    : 'Network access OFF — this PC only.';
+  const c = status.camera || {};
+  const t = status.cameraTest;
+  const camRows = [
+    ['Name', c.name], ['Type', (cameraTypes[c.type] || c.type || '')], ['IP', c.ip], ['Port', c.port],
+    ['Camera address', c.address], ['COM port', c.comPort], ['Baud', c.baud], ['Device', c.device],
+    ['OSC', c.oscPort ? `${c.oscHost}:${c.oscPort}` : ''], ['Username', c.username],
+    ['Password', c.passwordSet ? 'Set' : 'Not set'],
+    ['Preview URL', c.previewUrl], ['Stream username', c.streamUsername],
+    ['Stream password', c.streamPasswordSet ? 'Set' : 'Not set'],
+  ].filter(([k, v]) => v !== '' && v !== 0 && v != null)
+   .map(([k, v]) => `<div><b>${esc(k)}:</b> ${esc(v)}</div>`).join('');
+  const testHtml = t
+    ? `<div><b>Connection test:</b> ${t.ok ? '✔ OK' : '✘ FAILED'} — ${esc(t.message)}</div><div class="note">Tested ${esc(t.testedAt || '')}</div>`
+    : '<div><b>Connection test:</b> running…</div>';
+  const deckHtml = d.connected
+    ? `<div><b>Model:</b> ${esc(d.model)}</div><div><b>Keys:</b> ${d.keyCount}</div><div><b>Icon size:</b> ${d.iconSize}px</div><div><b>Last repaint:</b> ${esc(d.lastRepaint || 'never')}${d.lastRepaintError ? ' — ' + esc(d.lastRepaintError) : ''}</div>`
+    : '<div>Not detected — running in simulation mode. The web controls on this page still run the camera.</div>';
+  const p = status.preview || {};
+  const prevHtml = p.configured
+    ? `<div><b>Stream:</b> ${esc(p.url)}</div><div><b>Gateway:</b> ${esc(p.gateway || '')}</div>`
+    : '<div>No preview stream configured — set a Preview stream URL in Settings.</div>';
+  $('statusCards').innerHTML =
+    `<fieldset><legend>Configured camera</legend>${camRows}</fieldset>` +
+    `<fieldset><legend>Camera connection</legend>${testHtml}</fieldset>` +
+    `<fieldset><legend>Stream Deck</legend>${deckHtml}</fieldset>` +
+    `<fieldset><legend>Preview</legend>${prevHtml}</fieldset>`;
+  markLiveActive();
+}
+
+// ---- ONVIF preset list (Settings view) ----
+async function loadOnvifPresets() {
+  const box = $('onvifPresets');
+  if (!box) return;
+  if (!settings || !settings.camera || settings.camera.type !== 'onvif') { box.textContent = ''; return; }
+  box.textContent = 'Loading the camera’s ONVIF preset list…';
+  try {
+    const r = await api('/api/onvif/presets');
+    if (r.ok && r.presets && r.presets.length) {
+      box.innerHTML = '<b>Camera presets</b> (button preset N calls row N):<br>' +
+        r.presets.map(p => `${p.index}. ${esc(p.name || '(unnamed)')} <span class="note">[${esc(p.token)}]</span>`).join('<br>');
+    } else {
+      box.textContent = 'No ONVIF presets answered yet' + (r.error ? ': ' + r.error : '') + ' — set the camera above and click "Use this camera now", then this list fills in.';
+    }
+  } catch (e) { box.textContent = 'Preset list unavailable: ' + e; }
+}
+
+// ---- preview: MSE for RTSP, MJPEG passthrough, snapshot fallback ----
+function previewFail(reason) {
+  stopPreview();
+  $('dashVideo').style.display = 'none';
+  $('dashSnap').style.display = 'none';
+  $('previewMsg').textContent = 'Preview unavailable — ' + reason;
+}
+function startSnapPolling() {
+  const img = $('dashSnap');
+  $('dashVideo').style.display = 'none';
+  img.style.display = '';
+  const tick = () => { img.src = '/api/preview/snapshot.jpg?t=' + Date.now(); };
+  img.onerror = () => { /* keep the last good frame; the status card shows the gateway state */ };
+  tick();
+  snapTimer = setInterval(tick, 1500);
+}
+function startMSE() {
+  const v = $('dashVideo');
+  v.style.display = '';
+  $('dashSnap').style.display = 'none';
+  if (!('MediaSource' in window) || !MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"')) {
+    startSnapPolling();
+    return;
+  }
+  mseObj = new MediaSource();
+  v.src = URL.createObjectURL(mseObj);
+  mseObj.addEventListener('sourceopen', async () => {
+    let sb;
+    try { sb = mseObj.addSourceBuffer('video/mp4; codecs="avc1.640028"'); }
+    catch (e) { previewFail('this browser cannot play the converted stream'); return; }
+    try {
+      const res = await fetch('/api/preview/stream');
+      if (!res.ok || !res.body) throw new Error('stream answered ' + res.status);
+      const reader = res.body.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        await new Promise((resolve) => {
+          const attempt = () => {
+            if (sb.updating) { sb.addEventListener('updateend', attempt, { once: true }); return; }
+            try { sb.appendBuffer(value); } catch (err) { /* dropped chunk */ }
+            resolve();
+          };
+          attempt();
+        });
+        if (v.paused) v.play().catch(() => {});
+      }
+      previewFail('the stream ended');
+    } catch (e) {
+      // Fall back to snapshots if the camera offers them.
+      try {
+        const s = await fetch('/api/preview/snapshot.jpg');
+        if (s.ok) { startSnapPolling(); return; }
+      } catch (e2) { /* fall through */ }
+      previewFail('the stream could not be read (' + e.message + ')');
+    }
+  });
+}
+async function startPreview() {
+  stopPreview();
+  let st;
+  try { st = await api('/api/preview'); } catch (e) { return; }
+  if (!st.configured) {
+    $('dashVideo').style.display = 'none';
+    $('previewMsg').textContent = 'No preview stream configured — set a Preview stream URL in Settings (the scanner can find it).';
+    return;
+  }
+  $('previewMsg').textContent = 'Preview: ' + st.url + ' — ' + (st.gateway || '');
+  if (st.kind === 'rtsp') startMSE();
+  else if (st.kind === 'http') {
+    // MJPEG streams play straight in an <img>; a still-image URL gets
+    // polled by the same element. Try the stream first.
+    const img = $('dashSnap');
+    $('dashVideo').style.display = 'none';
+    img.style.display = '';
+    img.onerror = () => { img.onerror = null; startSnapPolling(); };
+    img.src = '/api/preview/stream';
+  }
+}
+function stopPreview() {
+  if (snapTimer) { clearInterval(snapTimer); snapTimer = null; }
+  if (mseObj) { try { mseObj.endOfStream(); } catch (e) {} mseObj = null; }
+  const v = $('dashVideo');
+  if (v) { try { v.pause(); } catch (e) {} v.removeAttribute('src'); }
+  const img = $('dashSnap');
+  if (img) img.removeAttribute('src');
+}
+
+// ---- network access toggle (Settings view) ----
+async function wireNetAccess() {
+  const cb = $('netAccess');
+  if (!cb) return;
+  try {
+    const data = await api('/api/bootstrap');
+    cb.checked = data.settings.allowNetworkAccess !== false;
+  } catch (e) { cb.checked = true; }
+  $('netAccessState').textContent = cb.checked ? 'Currently ON.' : 'Currently OFF (this PC only).';
+  cb.onchange = async () => {
+    const r = await api('/api/network-access', { allow: cb.checked });
+    $('netAccessState').textContent = r.ok
+      ? (cb.checked ? 'Now ON — the web server restarted on all network addresses.' : 'Now OFF — the web server restarted on this PC only.')
+      : ('Change failed: ' + (r.error || 'unknown'));
+  };
+}
+
+// v2 boot: once the classic init() has loaded settings, draw the
+// live grids, open the dashboard, and wire the network toggle.
+(async function v2boot() {
+  for (let i = 0; i < 50 && !settings; i++) await new Promise(r => setTimeout(r, 200));
+  if (!settings) return;
+  const fv = $('footVersion'); if (fv && status.version) fv.textContent = 'Version ' + status.version;
+  renderLiveGrids();
+  wireNetAccess();
+  showView('dashboard');
+})();

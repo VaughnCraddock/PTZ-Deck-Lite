@@ -1,0 +1,310 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>PTZ Deck Lite — Editor</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="/favicon.ico">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#0b3b4d">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="apple-touch-icon" href="/icon-192.png">
+</head>
+<body>
+<nav id="viewNav">
+  <button type="button" data-view="dashboard" class="viewbtn active">Dashboard</button>
+  <button type="button" data-view="buttons" class="viewbtn">Buttons only</button>
+  <button type="button" data-view="settings" class="viewbtn">Settings</button>
+</nav>
+
+<div id="view-dashboard" class="view">
+<h1>PTZ Deck Lite <span id="dashVersion" class="note"></span></h1>
+<p id="dashStatus">Loading…</p>
+<p id="dashNet" class="note"></p>
+<div id="statusCards"></div>
+<fieldset>
+  <legend>Camera preview</legend>
+  <video id="dashVideo" muted autoplay playsinline></video>
+  <img id="dashSnap" alt="camera preview" style="display:none">
+  <p id="previewMsg" class="note"></p>
+</fieldset>
+<h2>Controls</h2>
+<div id="dashGrid" class="livegrid"></div>
+</div>
+
+<div id="view-buttons" class="view" hidden>
+<div id="btnGrid" class="livegrid"></div>
+</div>
+
+<div id="view-settings" class="view" hidden>
+<h1>PTZ Deck Lite <span id="appVersion" class="note"></span></h1>
+<p id="status">Loading…</p>
+
+<fieldset>
+  <legend>Camera</legend>
+  <label>Camera name <input id="camName" size="16"></label>
+  <label>Connection type
+    <select id="camType"></select>
+  </label>
+  <span id="camStatus" class="note"></span>
+
+  <div id="panel-ptzoptics-http" class="campanel">
+    <label>IP <input id="camIp" size="14" placeholder="192.168.1.50"></label>
+    <label>Port <input id="camPort" size="5" type="number"></label>
+    <label>User <input id="camUser" size="10"></label>
+    <label>Password <input id="camPass" size="10" type="password"></label>
+    <p class="note">Open the camera itself here: <a id="camLink" href="#" target="_blank" rel="noopener">Camera web page</a> — or use the scanner below if the camera lost its address.</p>
+  </div>
+
+  <div id="panel-visca-ip" class="campanel">
+    <label>IP <input id="vipIp" size="14" placeholder="192.168.1.123"></label>
+    <label>VISCA port <input id="vipPort" size="6" type="number" placeholder="52381"></label>
+    <label>Camera address <input id="vipAddress" size="3" type="number" min="1" max="7"></label>
+    <p class="note">For network cameras that speak VISCA over IP (ADKIDO and similar): no cable needed, commands travel over the network as UDP packets to the VISCA port (52381 is the standard — the camera's own web page shows it under Network settings if it was changed). The camera's factory IP is 192.168.1.123; if your network uses a different range, set the camera's IP from its web page first. Presets live in the camera, same as the other types.</p>
+  </div>
+
+  <div id="panel-visca-serial" class="campanel">
+    <label>Serial (COM) port
+      <select id="camComPort"></select>
+    </label>
+    <button id="refreshPorts" type="button">Refresh ports</button>
+    <label>or type it <input id="camComPortCustom" size="10" placeholder="COM3"></label>
+    <label>Baud
+      <select id="camBaud"><option>9600</option><option>4800</option><option>2400</option><option>19200</option><option>38400</option></select>
+    </label>
+    <label>Camera address <input id="camAddress" size="3" type="number" min="1" max="7"></label>
+    <p class="note">For PTZOptics USB and HuddleCamHD PTZ cameras with an RS-232 control port: plug a USB-to-serial cable from this PC into the camera's VISCA IN port. Presets live in the camera, same as the network type.</p>
+  </div>
+
+  <div id="panel-huddlecam-uvc" class="campanel">
+    <label>USB camera device
+      <select id="camDevice"></select>
+    </label>
+    <label>or type it <input id="camDeviceCustom" size="14" placeholder="/dev/video0"></label>
+    <p class="note">Control travels down the same USB cable as the video (UVC). Full support on Linux via v4l2-ctl. On Windows there is no built-in UVC PTZ tool — for HuddleCamHD PTZ cameras use the VISCA serial type instead. UVC cameras don't store presets: each button stores a position (pan / tilt / zoom numbers).</p>
+  </div>
+
+  <div id="panel-obsbot-osc" class="campanel">
+    <label>OSC host <input id="camOscHost" size="12"></label>
+    <label>OSC port <input id="camOscPort" size="6" type="number" placeholder="from OBSBOT Center"></label>
+    <p class="note">The camera stays plugged into OBSBOT Center (or an OSC controller app like ECHOOSC for the original Tiny / Tiny 4K) — turn OSC ON in that app and put its port here. This app sends position commands to that app; it never touches the USB cable. Positions are stored on each button.</p>
+    <details>
+      <summary>OSC message addresses (advanced — only change if your controller uses different ones)</summary>
+      <label>Position <input id="camAddrPosition" size="12"></label>
+      <label>Move (XY) <input id="camAddrXY" size="10"></label>
+      <label>Zoom <input id="camAddrZoom" size="10"></label>
+      <label>Center <input id="camAddrCenter" size="10"></label>
+      <label>Saved position <input id="camAddrPos" size="10"></label>
+      <label>Store <input id="camAddrStore" size="10"></label>
+    </details>
+  </div>
+
+
+  <div id="panel-onvif" class="campanel">
+    <label>IP <input id="onfIp" size="14" placeholder="192.168.1.123"></label>
+    <label>ONVIF port <input id="onfPort" size="6" type="number" placeholder="80"></label>
+    <label>User <input id="onfUser" size="10"></label>
+    <label>Password <input id="onfPass" size="10" type="password"></label>
+    <p class="note">For ONVIF PTZ cameras: control travels over the ONVIF protocol (port 80 on most cameras; the ADKIDO uses 2000). Presets live in the camera as named tokens — a button's preset number calls the Nth preset in the list below.</p>
+    <div id="onvifPresets" class="note"></div>
+  </div>
+
+  <div id="previewFields">
+    <label>Preview stream URL <input id="camPreviewUrl" size="42" placeholder="rtsp://192.168.1.123:554/live/av1"></label>
+    <label>Stream user <input id="camStreamUser" size="10"></label>
+    <label>Stream password <input id="camStreamPass" size="10" type="password"></label>
+    <p class="note">The preview feed the dashboard plays. The scanner can fill this in. Stream login is only needed when the video stream uses a different login than the camera control login — leave blank to reuse the camera login. This app fetches the stream itself and serves it to the page, so the login never appears in the browser.</p>
+  </div>
+  <p>
+    <button id="useCamNow">Use this camera now</button>
+    <button id="testCam">Test camera connection</button>
+    <span id="camTestResult"></span>
+  </p>
+  <p class="note">"Use this camera now" takes effect <b>immediately</b> — no restart, the next button press uses the new camera.</p>
+</fieldset>
+
+<fieldset id="serialPanel">
+  <legend>USB serial device — mic stand / podium lift (optional)</legend>
+  <label>Name <input id="sdName" size="22"></label>
+  <label>COM port <select id="sdPort"></select> <button id="sdRefresh" type="button">Refresh ports</button>
+    or type one <input id="sdPortCustom" size="8" placeholder="COM3"></label>
+  <label>Baud <input id="sdBaud" type="number" size="7"></label>
+  <p class="note">For an Arduino-style controller on a USB COM port (e.g. the mic stand: COM3, 9600 baud,
+  commands <b>FWD</b> = raise, <b>REV</b> = lower, <b>STOP</b> = stop). Give a button the action
+  <b>“Serial device: send command”</b> below — payload on press, release payload on release (hold-to-move).
+  Only ONE program can own a COM port: if the Python serial bridge is running, close it first (and close
+  this app before using the bridge again). The first press after startup can take ~2 seconds — opening
+  the port reboots the Arduino; the port then stays open.</p>
+</fieldset>
+
+<fieldset id="scanPanel">
+  <legend>Find cameras on the network</legend>
+  <label>Subnet to scan
+    <select id="scanSubnet"></select>
+  </label>
+  <label>or type one <input id="scanSubnetCustom" size="12" placeholder="192.168.1"></label>
+  <button id="scanBtn">Scan for cameras</button>
+  <span id="scanStatus" class="note"></span>
+  <div id="scanResults"></div>
+  <p class="note">Scans this PC's subnet (every address .1–.254) and probes each device for a web page,
+  VISCA over IP, ONVIF and RTSP video streams — it can take up to about 30 seconds.
+  Click <b>Use this camera</b> on a result and the fields above update instantly.</p>
+</fieldset>
+
+<fieldset>
+  <legend>Network access</legend>
+  <label><input id="netAccess" type="checkbox"> Allow other devices on this network to open PTZ Deck Lite</label>
+  <span id="netAccessState" class="note"></span>
+  <p class="note">ON: phones and tablets on the same network can open the dashboard and buttons-only views at this PC's address (shown on the Dashboard). OFF: the pages answer on this PC only. Flipping this restarts just the web server — the Stream Deck keeps working. If you are viewing this page from another device and turn access OFF, this page will stop loading until you turn it back on at the PC.</p>
+</fieldset>
+
+<fieldset>
+  <legend>Stream Deck</legend>
+  <label>Model
+    <select id="deckModel"></select>
+  </label>
+  <label>Brightness <input id="brightness" type="range" min="0" max="100" step="5"> <span id="brightnessVal"></span></label>
+  <label>Startup preset
+    <select id="startupPreset"></select>
+  </label>
+  <span class="note">When the app starts, it immediately sends the camera to this preset.</span>
+  <button id="repaint">Repaint deck now</button>
+  <button id="saveTop">Save all settings</button>
+  <p class="note">The grid below matches the selected model. If a real deck is plugged in, the server uses its actual size.
+  <b>Close the official Elgato Stream Deck software</b> — both programs can't own the deck at the same time.</p>
+</fieldset>
+
+<h2>Buttons — click one to edit it</h2>
+<div id="grid"></div>
+
+<fieldset id="editor">
+  <legend>Editing button <span id="edKey">–</span></legend>
+
+  <p>Quick-pick a standard control for this button:</p>
+  <div id="quickPick"></div>
+
+  <table>
+    <tr><td>Label (text overlay)</td><td><input id="bLabel" size="28" placeholder="e.g. Lectern"></td></tr>
+    <tr><td>Symbol (big character)</td><td><input id="bSymbol" size="4" placeholder="▲ ▶ + ⌂"> <span class="note">Shown big in the middle — arrows etc.</span></td></tr>
+    <tr><td>Background color</td><td><input id="bColor" type="color"> Text color <input id="bTextColor" type="color"></td></tr>
+    <tr><td>Picture</td><td>
+      <input id="bImageFile" type="file" accept="image/*">
+      <button id="removeImage">Remove picture</button>
+      <span id="imageName" class="note"></span>
+      <div><img id="bPreview" width="96" height="96" alt="button preview"></div>
+    </td></tr>
+    <tr><td>Action</td><td>
+      <select id="bActionType">
+        <option value="none">— Nothing —</option>
+        <option value="preset-recall">Preset: Recall (go to saved shot in camera)</option>
+        <option value="preset-save">Preset: Save (overwrite a saved shot in camera)</option>
+        <option value="position-recall">Position: Go to position (stored on this button)</option>
+        <option value="position-save">Position: Capture current camera position onto this button</option>
+        <option value="osc-custom">Custom OSC message (OBSBOT)</option>
+        <option value="serial-send">Serial device: send command (mic stand / USB COM port)</option>
+                                        <option value="window-show">Window: show an app's second window fullscreen on a display (JW Library / Zoom)</option>
+        <option value="window-toggle">Window: toggle two apps on the program display (Zoom ⇄ JW Library)</option>
+        <option value="home">Home</option>
+        <option value="move-up">Move Up (hold)</option>
+        <option value="move-down">Move Down (hold)</option>
+        <option value="move-left">Move Left (hold)</option>
+        <option value="move-right">Move Right (hold)</option>
+        <option value="move-up-left">Move Up-Left (hold)</option>
+        <option value="move-up-right">Move Up-Right (hold)</option>
+        <option value="move-down-left">Move Down-Left (hold)</option>
+        <option value="move-down-right">Move Down-Right (hold)</option>
+        <option value="zoom-in">Zoom In (hold)</option>
+        <option value="zoom-out">Zoom Out (hold)</option>
+        <option value="focus-in">Focus In (hold)</option>
+        <option value="focus-out">Focus Out (hold)</option>
+      </select>
+    </td></tr>
+    <tr id="rowPreset"><td>Preset number</td><td><input id="bPreset" type="number" min="1" max="255" size="5"> <span class="note">Counted from 1: preset 1 is the camera's first preset (VISCA cameras store it as 0 — the app offsets it for you).</span></td></tr>
+    <tr id="rowPosition"><td>Position (stored on button)</td><td>
+      Pan <input id="bPosPan" type="number" size="5">
+      Tilt <input id="bPosTilt" type="number" size="5">
+      Zoom <input id="bPosZoom" type="number" size="5">
+      <button id="captureBtn" type="button">Capture current position</button>
+      <span class="note">Aim the camera with the move/zoom buttons (Test), then Capture. Pan/tilt −100…100, zoom 0…100.</span>
+    </td></tr>
+    <tr id="rowSerial"><td>Serial command</td><td>
+      On press send <input id="bSerialDown" size="14" placeholder="FWD">
+      On release send <input id="bSerialUp" size="14" placeholder="STOP">
+      Format <select id="bSerialEnc"><option value="text">Text</option><option value="hex">Hex bytes</option></select>
+      Line ending <select id="bSerialEol"><option value="lf">LF (\n)</option><option value="crlf">CRLF</option><option value="none">None</option></select>
+      <span class="note">Mic stand: press FWD / release STOP raises while held; press REV / release STOP lowers. Leave release blank for one-shot commands.</span>
+    </td></tr>
+    <tr id="rowOsc"><td>Custom OSC</td><td>
+      Address <input id="bOscAddress" size="18" placeholder="/TRACKING">
+      Arguments <input id="bOscArgs" size="18" placeholder="1, 2.5, hello">
+      <span class="note">Comma-separated: whole numbers, decimals, or words.</span>
+    </td></tr>
+    <tr id="rowWinDisplay"><td>Program display</td><td>
+      <select id="bWinDisplay"></select>
+      <button id="winRefresh" type="button">Refresh displays &amp; windows</button>
+      <span class="note">The front-of-hall display these window buttons use. If the display list is empty, the first non-main display is used.</span>
+    </td></tr>
+    <tr id="rowWinA"><td>Window</td><td>
+      <select id="bWinAppA">
+        <option value="jwlibrary">JW Library — second window</option>
+        <option value="zoom">Zoom — second window</option>
+        <option value="custom">Custom window (pick from open windows)…</option>
+      </select>
+      <span id="winCustomA">
+        <select id="bWinPickA"><option value="">— pick an open window —</option></select>
+        Process <input id="bWinProcessA" size="16" placeholder="Zoom.exe">
+        Title contains <input id="bWinTitleA" size="16" placeholder="(optional)">
+      </span>
+      <span class="note" id="winALabel">This window goes fullscreen on the program display when pressed.</span>
+    </td></tr>
+    <tr id="rowWinB"><td>Other window</td><td>
+      <select id="bWinAppB">
+        <option value="jwlibrary">JW Library — second window</option>
+        <option value="zoom">Zoom — second window</option>
+        <option value="custom">Custom window (pick from open windows)…</option>
+      </select>
+      <span id="winCustomB">
+        <select id="bWinPickB"><option value="">— pick an open window —</option></select>
+        Process <input id="bWinProcessB" size="16" placeholder="Zoom.exe">
+        Title contains <input id="bWinTitleB" size="16" placeholder="(optional)">
+      </span>
+      <span class="note">Toggle only: while the window above is up, this one is minimized. Press again and it comes back fullscreen while the other parks, minimized, on the main display.</span>
+    </td></tr>
+    <tr id="rowSpeed"><td>Speed</td><td>
+      Move speed <input id="bPanSpeed" type="number" min="1" max="24" size="4">
+      Zoom/focus speed <input id="bSpeed" type="number" min="1" max="7" size="4">
+    </td></tr>
+    <tr id="rowNudge"><td>Fine nudge</td><td>
+      <label><input id="bNudge" type="checkbox"> Fine nudge (tap = one tiny step)</label>
+      Step length (ms) <input id="bPulseMs" type="number" min="30" max="1000" step="10" size="5">
+      <span class="note">With nudge on, a tap moves the camera for just that many milliseconds and stops by itself — tap again for another tiny step. It pairs best with low speeds: move speed 2–4, zoom/focus speed 0–1. Off = the button moves for as long as it is held, as before.</span>
+    </td></tr>
+  </table>
+  <p id="saveWarn" class="warn" hidden>⚠ SAVE actions overwrite the camera shot stored on that preset number the moment the button is pressed. That's why this button is red by default.</p>
+  <p>
+    <button id="applyBtn">Apply to this button</button>
+    <button id="testBtn">Test this button (fires the camera now)</button>
+    <button id="clearBtn">Clear this button</button>
+    <span id="edMsg"></span>
+  </p>
+</fieldset>
+
+<fieldset>
+  <legend>Backup</legend>
+  <button id="exportBtn">Download settings.json</button>
+  <label>Restore <input id="importFile" type="file" accept=".json"></label>
+  <p class="note">Copy the whole PTZ Deck Lite folder to another PC, change only the camera IP, and it runs there. Settings are saved in settings.json next to server.js.</p>
+</fieldset>
+
+<fieldset>
+  <legend>Activity log</legend>
+  <p class="note">Everything the app does, newest first — button presses (deck keys and this page's Test button), what was sent to the camera, and any errors. If a button seems to do nothing, press it and read the newest lines here.</p>
+  <div id="logBox">Loading…</div>
+  <p><button id="logClear" type="button">Clear log</button></p>
+</fieldset>
+
+<footer id="settingsFooter">Made by Vaughn Craddock · vaughncraddock@gmail.com · Not for commercial use · <span id="footVersion"></span></footer>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

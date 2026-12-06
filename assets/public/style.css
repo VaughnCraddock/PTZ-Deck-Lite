@@ -1,0 +1,24 @@
+body { font-family: Arial, sans-serif; margin: 20px; max-width: 980px; }
+fieldset { margin: 14px 0; }
+#grid { display: grid; gap: 8px; margin: 12px 0; max-width: 720px; }
+.cell { border: 2px solid #888; padding: 4px; text-align: center; cursor: pointer; background: #f4f4f4; font-size: 12px; }
+.cell.selected { border-color: #ffd700; background: #fff8d6; }
+.cell.active { outline: 3px solid #2ea043; }
+.cell img { width: 72px; height: 72px; display: block; margin: 0 auto 4px; }
+.note { color: #555; font-size: 13px; }
+.warn { color: #b62324; font-weight: bold; }
+#quickPick button { margin: 2px; }
+button { cursor: pointer; }
+table td { padding: 3px 8px 3px 0; vertical-align: top; }
+#logBox { font-family: Consolas, Menlo, monospace; font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-all; background: #111; color: #ddd; border: 1px solid #888; padding: 8px; height: 260px; overflow-y: auto; }
+
+/* v2.0.0 views */
+#viewNav { margin-bottom: 10px; }
+#viewNav .viewbtn { font-size: 16px; padding: 8px 14px; margin-right: 6px; }
+#viewNav .viewbtn.active { background: #0b3b4d; color: #fff; }
+.livegrid { display: grid; gap: 8px; margin: 12px 0; max-width: 720px; }
+.livecell { touch-action: none; user-select: none; -webkit-user-select: none; }
+.livecell.active { outline: 3px solid #e9b222; background: #fff8d6; }
+#dashVideo, #dashSnap { max-width: 480px; width: 100%; background: #000; }
+#statusCards fieldset { display: inline-block; vertical-align: top; min-width: 260px; max-width: 460px; }
+#settingsFooter { margin-top: 28px; color: #555; font-size: 12px; border-top: 1px solid #ccc; padding-top: 8px; }

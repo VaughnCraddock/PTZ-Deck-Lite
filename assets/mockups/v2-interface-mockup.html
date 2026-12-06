@@ -1,0 +1,190 @@
+<style>
+  * { box-sizing: border-box; }
+  .wrap { font-family: system-ui, sans-serif; color: var(--hatch-widget-text); display: flex; flex-direction: column; gap: 22px; }
+  .screenlabel { font-weight: 700; font-size: 15px; margin-bottom: 6px; }
+  .screenlabel span { color: var(--hatch-widget-muted); font-weight: 400; font-size: 13px; }
+  .screen { background: #101828; border: 1px solid #2b3a52; border-radius: 14px; padding: 14px; color: #e6edf7; }
+  .topbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .appicon { width: 34px; height: 34px; border-radius: 8px; background: #14143c; display: flex; align-items: center; justify-content: center; flex: none; }
+  .apptitle { font-size: 19px; font-weight: 700; }
+  .ver { color: #8fa3bf; font-size: 12px; }
+  .navbtns { margin-left: auto; display: flex; gap: 8px; }
+  .navbtn { background: #1d2a44; color: #e6edf7; border: 1px solid #38507a; border-radius: 8px; padding: 6px 12px; font-size: 13px; }
+  .navbtn.gold { background: #3a2f10; border-color: #a97e14; color: #ffd34d; }
+  .cards { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+  .card { background: #16223a; border: 1px solid #2b3a52; border-radius: 10px; padding: 10px 12px; flex: 1 1 180px; font-size: 13px; line-height: 1.5; }
+  .card b { display: block; font-size: 13px; margin-bottom: 2px; }
+  .ok { color: #3ddc84; font-weight: 700; }
+  .dim { color: #8fa3bf; }
+  .preview { margin-top: 12px; background: #000; border: 1px solid #2b3a52; border-radius: 10px; height: 150px; position: relative; overflow: hidden;
+    background-image: radial-gradient(ellipse at 50% 65%, #2c4a73 0%, #16263f 55%, #060a12 100%); }
+  .preview .stage { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); width: 55%; height: 34px; background: #0d1524; border: 1px solid #3a5578; border-radius: 4px; }
+  .preview .live { position: absolute; top: 8px; left: 10px; background: #b02020; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px; }
+  .preview .cap { position: absolute; bottom: 8px; right: 10px; color: #cfe0f5; font-size: 11px; background: rgba(0,0,0,.45); padding: 2px 8px; border-radius: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
+  .key { background: #1d2a44; border: 1px solid #38507a; border-radius: 10px; min-height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 12px; text-align: center; padding: 4px; }
+  .key .sym { font-size: 17px; line-height: 1; }
+  .key.pressed { border: 2px solid #ffd34d; box-shadow: 0 0 0 2px rgba(255,211,77,.25); }
+  .key.red { background: #40202a; border-color: #7a3846; }
+  .biggrid .key { min-height: 74px; font-size: 14px; }
+  .biggrid .key .sym { font-size: 24px; }
+  .field { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: #8fa3bf; flex: 1 1 150px; }
+  .field .input { background: #0d1524; border: 1px solid #38507a; border-radius: 7px; color: #e6edf7; padding: 6px 9px; font-size: 13px; }
+  .fields { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px; }
+  .sect { margin-top: 14px; border-top: 1px solid #2b3a52; padding-top: 10px; }
+  .sect > b { font-size: 14px; }
+  .scanrow { display: flex; justify-content: space-between; gap: 8px; background: #16223a; border: 1px solid #2b3a52; border-radius: 8px; padding: 8px 10px; font-size: 12.5px; margin-top: 8px; flex-wrap: wrap; }
+  .usebtn { background: #14532d; border: 1px solid #2f7a4d; color: #bbf7d0; border-radius: 7px; padding: 3px 10px; font-size: 12px; }
+  .footer { margin-top: 16px; border-top: 1px solid #2b3a52; padding-top: 8px; text-align: center; color: #8fa3bf; font-size: 11px; }
+</style>
+<div class="wrap">
+
+  <div>
+    <div class="screenlabel">Screen 1 — Dashboard <span>· opens first: title, live status, preview, working buttons</span></div>
+    <div class="screen">
+      <div class="topbar">
+        <div class="appicon">
+          <svg width="24" height="24" viewBox="0 0 100 100"><circle cx="50" cy="50" r="17" fill="none" stroke="#14b8a6" stroke-width="7"/><circle cx="50" cy="50" r="5" fill="#14b8a6"/><path d="M50 4 L60 20 L40 20 Z" fill="#14b8a6"/><path d="M50 96 L40 80 L60 80 Z" fill="#14b8a6"/><path d="M4 50 L20 40 L20 60 Z" fill="#fff"/><path d="M96 50 L80 60 L80 40 Z" fill="#fff"/></svg>
+        </div>
+        <div><span class="apptitle">PTZ Deck Lite</span> <span class="ver">v2.0</span></div>
+        <div class="navbtns"><span class="navbtn">Buttons only</span><span class="navbtn">Settings</span></div>
+      </div>
+      <div class="cards">
+        <div class="card"><b>Camera — ADKIDO 20X</b><span class="ok">● Connected</span><br>VISCA over IP · 172.16.1.250:52381<br>Address 1 · Preview stream found</div>
+        <div class="card"><b>Elgato Stream Deck</b><span class="ok">● Detected</span><br>15 keys · buttons painted<br>Last press: Lectern</div>
+        <div class="card"><b>System</b><span class="ok">● Ready</span><br>Startup tests passed<br><span class="dim">Camera test · Deck test · Preview test</span></div>
+      </div>
+      <div class="preview"><div class="stage"></div><span class="live">PREVIEW</span><span class="cap">Camera preview — sub-stream</span></div>
+      <div class="grid">
+        <div class="key"><span class="sym">▲</span>Up</div>
+        <div class="key"><span class="sym">＋</span>Zoom In</div>
+        <div class="key">Wide<span class="dim">Preset 1</span></div>
+        <div class="key pressed">Lectern<span class="dim">Preset 2</span></div>
+        <div class="key">Piano<span class="dim">Preset 3</span></div>
+        <div class="key"><span class="sym">◀</span>Left</div>
+        <div class="key"><span class="sym">⌂</span>Home</div>
+        <div class="key"><span class="sym">▶</span>Right</div>
+        <div class="key">Platform<span class="dim">Preset 4</span></div>
+        <div class="key">Choir<span class="dim">Preset 5</span></div>
+        <div class="key"><span class="sym">▼</span>Down</div>
+        <div class="key"><span class="sym">－</span>Zoom Out</div>
+        <div class="key red">Save<span class="dim">Lectern</span></div>
+        <div class="key dim">—</div>
+        <div class="key dim">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="screenlabel">Screen 2 — Buttons only <span>· for running the meeting, or a phone/tablet: nothing but the preset grid</span></div>
+    <div class="screen">
+      <div class="topbar">
+        <div class="dim" style="font-size:13px;">PTZ Deck Lite — controls</div>
+        <div class="navbtns"><span class="navbtn">Dashboard</span><span class="navbtn">Settings</span></div>
+      </div>
+      <div class="grid biggrid" style="margin-top:14px;">
+        <div class="key"><span class="sym">▲</span>Up</div>
+        <div class="key"><span class="sym">＋</span>Zoom In</div>
+        <div class="key">Wide<span class="dim">Preset 1</span></div>
+        <div class="key pressed">Lectern<span class="dim">Preset 2</span></div>
+        <div class="key">Piano<span class="dim">Preset 3</span></div>
+        <div class="key"><span class="sym">◀</span>Left</div>
+        <div class="key"><span class="sym">⌂</span>Home</div>
+        <div class="key"><span class="sym">▶</span>Right</div>
+        <div class="key">Platform<span class="dim">Preset 4</span></div>
+        <div class="key">Choir<span class="dim">Preset 5</span></div>
+        <div class="key"><span class="sym">▼</span>Down</div>
+        <div class="key"><span class="sym">－</span>Zoom Out</div>
+        <div class="key red">Save<span class="dim">Lectern</span></div>
+        <div class="key dim">—</div>
+        <div class="key dim">—</div>
+      </div>
+    </div>
+  </div>
+
+  <div>
+    <div class="screenlabel">Screen 3 — Settings <span>· behind the Settings button: all system settings + the button editor</span></div>
+    <div class="screen">
+      <div class="topbar">
+        <div><span class="apptitle" style="font-size:16px;">Settings</span></div>
+        <div class="navbtns"><span class="navbtn">Back to Dashboard</span></div>
+      </div>
+      <div class="sect" style="border-top:none; margin-top:6px; padding-top:4px;">
+        <b>Camera</b>
+        <div class="fields">
+          <label class="field">Name<span class="input">ADKIDO 20X</span></label>
+          <label class="field">Connection type<span class="input">VISCA over IP ▾</span></label>
+          <label class="field">IP address<span class="input">172.16.1.250</span></label>
+          <label class="field">VISCA port<span class="input">52381</span></label>
+          <label class="field">Camera address<span class="input">1</span></label>
+        </div>
+        <div class="fields">
+          <label class="field" style="flex:2 1 260px;">Preview stream link<span class="input">rtsp://172.16.1.250:554/live/av1</span></label>
+          <label class="field">Stream user<span class="input">admin</span></label>
+          <label class="field">Stream password<span class="input">••••••••</span></label>
+        </div>
+      </div>
+      <div class="sect">
+        <b>Find cameras on the network</b> <span class="navbtn" style="margin-left:8px;">Scan</span>
+        <div class="scanrow"><span><b>172.16.1.250</b> — VISCA over IP ✓ · ONVIF ✓ · Stream: /live/av0 + /live/av1 ✓</span><span class="usebtn">Use this camera</span></div>
+        <div class="scanrow"><span><b>172.16.1.87</b> — Web page found · PTZOptics-style HTTP ✓</span><span class="usebtn">Use this camera</span></div>
+      </div>
+      <div class="sect">
+        <b>Stream Deck &amp; buttons</b>
+        <div class="fields">
+          <label class="field">Deck model<span class="input">Original / MK.2 — 15 keys ▾</span></label>
+          <label class="field">Brightness<span class="input">━━━━●━━ 80%</span></label>
+          <label class="field">Startup preset<span class="input">None ▾</span></label>
+        </div>
+        <p class="dim" style="font-size:12.5px; margin:8px 0 0;">Every button, same as today: click one in the grid to select it, then set it up in the editor panel underneath. (On the dashboard and buttons-only screens, clicking fires the button instead.)</p>
+        <div class="grid" style="margin-top:10px;">
+          <div class="key"><span class="sym">▲</span>Up</div>
+          <div class="key"><span class="sym">＋</span>Zoom In</div>
+          <div class="key">Wide<span class="dim">Preset 1</span></div>
+          <div class="key pressed">Lectern<span class="dim">Preset 2</span></div>
+          <div class="key">Piano<span class="dim">Preset 3</span></div>
+          <div class="key"><span class="sym">◀</span>Left</div>
+          <div class="key"><span class="sym">⌂</span>Home</div>
+          <div class="key"><span class="sym">▶</span>Right</div>
+          <div class="key">Platform<span class="dim">Preset 4</span></div>
+          <div class="key">Choir<span class="dim">Preset 5</span></div>
+          <div class="key"><span class="sym">▼</span>Down</div>
+          <div class="key"><span class="sym">－</span>Zoom Out</div>
+          <div class="key red">Save<span class="dim">Lectern</span></div>
+          <div class="key dim">— empty —</div>
+          <div class="key dim">— empty —</div>
+        </div>
+        <div class="card" style="margin-top:10px;">
+          <b>Editing button 4 — Lectern</b>
+          <div class="fields">
+            <label class="field">Label line 1<span class="input">Lectern</span></label>
+            <label class="field">Label line 2<span class="input">(optional)</span></label>
+            <label class="field">Label line 3<span class="input">(optional)</span></label>
+            <label class="field">Symbol<span class="input">None ▾</span></label>
+          </div>
+          <div class="fields">
+            <label class="field">Action<span class="input">Recall preset ▾</span></label>
+            <label class="field">Preset number<span class="input">2</span></label>
+            <label class="field">Background color<span class="input">■ Dark blue</span></label>
+            <label class="field">Text color<span class="input">■ White</span></label>
+          </div>
+          <div class="fields">
+            <label class="field" style="flex:2 1 240px;">Button picture<span class="input">No picture — label only [ Upload… ] [ Clear ]</span></label>
+            <label class="field">Quick picks<span class="input">Move · Zoom · Presets · Mic stand ▾</span></label>
+          </div>
+          <p style="font-size:12.5px; margin:10px 0 0;"><span class="navbtn gold">Test this button</span> <span class="navbtn">Clear button</span> <span class="dim">— every action type keeps its own options, exactly like the current editor: preset number for presets, speeds for moves and zoom, COM port and send text for the mic stand.</span></p>
+        </div>
+      </div>
+      <div class="sect">
+        <b>Web access</b>
+        <div class="fields">
+          <label class="field">Other devices on this network<span class="input">Allow access — ON ▾</span></label>
+          <label class="field" style="flex:2 1 240px;">Address for phones &amp; tablets<span class="input">http://172.16.1.50:8088</span></label>
+        </div>
+        <p class="dim" style="font-size:12.5px; margin:8px 0 0;">Off = the app answers only on this PC. On = phones and tablets on the same network can open the dashboard and buttons. The Elgato keeps working either way.</p>
+      </div>
+      <div class="footer">PTZ Deck Lite v2.0 · Made by Vaughn Craddock · vaughncraddock@gmail.com · Not for commercial use</div>
+    </div>
+  </div>
+
+</div>
