@@ -22,3 +22,9 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 #dashVideo, #dashSnap { max-width: 480px; width: 100%; background: #000; }
 #statusCards fieldset { display: inline-block; vertical-align: top; min-width: 260px; max-width: 460px; }
 #settingsFooter { margin-top: 28px; color: #555; font-size: 12px; border-top: 1px solid #ccc; padding-top: 8px; }
+
+/* v2.1.0 ATEM tally frames on the live web grids: red = this input
+   is on air, green = in preview. Matches the frames painted onto
+   the physical deck keys by the server. */
+.livecell.tally-program { outline: 4px solid #ff2d2d; outline-offset: -2px; }
+.livecell.tally-preview { outline: 4px solid #28c850; outline-offset: -2px; }

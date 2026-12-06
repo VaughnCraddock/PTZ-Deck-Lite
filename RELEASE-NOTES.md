@@ -4,6 +4,42 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v2.1.0 — 2026-12-05
+
+- **The deck can now run the video switcher too.** A Blackmagic
+  ATEM (Mini, Mini Pro, Extreme) on the network can be controlled
+  from the same buttons that move the camera, so the ATEM itself
+  can stay hidden in the rack and the AV brother works from one
+  surface. New button actions: take an input to Program (on air),
+  load an input into Preview, CUT, and AUTO. Quick-pick buttons
+  "ATEM Input 1 — Camera" and "ATEM Input 2 — Media" match the
+  standard hall layout, and a brand-new setup starts with Camera,
+  Media, CUT and AUTO already on the first four buttons.
+- **Tally lights.** A switcher button's frame turns red while its
+  input is live and green while it sits in preview — on the
+  physical Stream Deck and on the web grid alike — and it follows
+  changes made anywhere, even from ATEM Software Control on
+  another PC.
+- **Switcher setup is one fieldset in Settings.** Turn control on,
+  type the ATEM's IP address, and use "Test switcher connection" —
+  a real handshake that reports the switcher's name and which
+  input is on air. The Dashboard gains a switcher status card next
+  to the camera and deck cards, and the network scanner now finds
+  ATEMs too: "Use this switcher" sets the address in one click. If
+  the ATEM's address ever changes, the Dashboard notices a
+  same-named switcher at a new address and offers it.
+- **Ethernet now, USB later.** This version controls the ATEM over
+  the network (the way Companion and other controllers do it); the
+  USB webcam feed keeps working at the same time. USB control is
+  designed for but not included — it needs a driver change on the
+  PC that would block Blackmagic's own software, so it waits for
+  its own release.
+- Existing settings files, buttons and decks work exactly as
+  before; the switcher section is added automatically, off until
+  you turn it on. One caution: if you ever go back to v2.0.0 and
+  save settings there, the old version drops the switcher section —
+  coming back to v2.1.0 means typing the ATEM's address once more.
+
 ## v2.0.0 — 2026-12-05
 
 - **Three views, and the Dashboard opens first.** The page now opens

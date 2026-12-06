@@ -32,6 +32,9 @@
 //	serial.go      shared serial-port manager (ports stay open on purpose)
 //	serialcmd.go   generic serial device buttons (the mic stand: FWD/REV/STOP)
 //	osc.go         OBSBOT driver (OSC messages over UDP)
+//	atem.go         Blackmagic ATEM switcher control (UDP 9910):
+//	               program/preview/CUT/AUTO button actions + tally
+//	atemtest.go     the real ATEM connection test (handshake readback)
 //	uvc.go         UVC driver (Linux v4l2-ctl; command template elsewhere)
 //	scanner.go     "Find cameras" subnet scanner
 //	tray*.go       Windows system-tray icon (Open settings/Restart/Quit);
@@ -62,7 +65,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "2.0.0"
+const appVersion = "2.1.0"
 
 func openBrowser(url string) {
 	var cmd *exec.Cmd
@@ -155,6 +158,15 @@ func main() {
 	// that feeds the dashboard status card.
 	startWatchdog()
 	startCameraTestLoop()
+
+	// v2.1.0: the ATEM switcher supervisor (connects when switcher
+	// control is enabled and an address is set) and its periodic
+	// real connection test for the dashboard's switcher card.
+	configureAtem()
+	if settings.Switcher.Enabled && settings.Switcher.Address != "" {
+		logf("[app] Switcher: ATEM control enabled — target %s", atemTargetAddress(settings.Switcher))
+	}
+	startSwitcherTestLoop()
 
 	if err := startWebServer(); err != nil {
 		fmt.Println("Server error:", err)

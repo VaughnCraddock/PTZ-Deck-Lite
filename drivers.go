@@ -55,6 +55,7 @@ func cameraTypeOf(c Camera) string {
 
 type actionCtx struct {
 	serialDevice SerialDevice
+	switcher     Switcher
 	savePosition func(pos map[string]int)
 }
 
@@ -100,6 +101,12 @@ func runCameraAction(cam Camera, a *Action, phase string, ctx *actionCtx) (resul
 	if a != nil && (a.Type == "window-show" || a.Type == "window-toggle") {
 		// Window-control buttons bypass the camera too (winmgr.go).
 		return runWindowAction(a, phase)
+	}
+	if a != nil && strings.HasPrefix(a.Type, "atem-") {
+		// Switcher buttons bypass the camera as well (atem.go): any
+		// button can be a camera button or a switcher button, mixed
+		// freely on the same grid.
+		return runSwitcherAction(ctx.switcher, a, phase)
 	}
 	d := drivers[cameraTypeOf(cam)]
 	// Fine nudge mode (v1.1.0): a movement button with Nudge on turns

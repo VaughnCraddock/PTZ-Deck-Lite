@@ -9,6 +9,7 @@ const ACTION_LABEL = {
   'zoom-in': 'Zoom in', 'zoom-out': 'Zoom out', 'focus-in': 'Focus in', 'focus-out': 'Focus out',
   'position-recall': 'Go to position', 'position-save': 'Capture position', 'osc-custom': 'Custom OSC',
   'serial-send': 'Serial cmd',
+  'atem-program': 'ATEM Program', 'atem-preview': 'ATEM Preview', 'atem-cut': 'ATEM CUT', 'atem-auto': 'ATEM AUTO',
   'window-show': '🪟 Window FS', 'window-toggle': '🪟 Win Toggle',
 };
 const QUICK = [
@@ -23,6 +24,10 @@ const QUICK = [
   { label: '🎤 Stand ▲ Raise', symbol: '▲', color: '#7a4b00', action: { type: 'serial-send', serialDown: 'FWD', serialUp: 'STOP', serialEncoding: 'text', serialEol: 'lf' }, text: 'Mic Up' },
   { label: '🎤 Stand ▼ Lower', symbol: '▼', color: '#7a4b00', action: { type: 'serial-send', serialDown: 'REV', serialUp: 'STOP', serialEncoding: 'text', serialEol: 'lf' }, text: 'Mic Down' },
   { label: '🎤 Stand ■ Stop', symbol: '■', color: '#8b0000', action: { type: 'serial-send', serialDown: 'STOP', serialUp: '', serialEncoding: 'text', serialEol: 'lf' }, text: 'Mic Stop' },
+  { label: '🎬 ATEM Input 1 — Camera', symbol: '', color: '#8b1a1a', action: { type: 'atem-program', atemInput: 1 }, text: 'Camera' },
+  { label: '🎬 ATEM Input 2 — Media', symbol: '', color: '#1f6feb', action: { type: 'atem-program', atemInput: 2 }, text: 'Media' },
+  { label: '🎬 ATEM CUT', symbol: '', color: '#333333', action: { type: 'atem-cut' }, text: 'CUT' },
+  { label: '🎬 ATEM AUTO', symbol: '', color: '#333333', action: { type: 'atem-auto' }, text: 'AUTO' },
   { label: '🪟 JW Library Fullscreen', symbol: '🪟', color: '#1f6feb', action: { type: 'window-show', winApp: 'jwlibrary' }, text: 'JW Library' },
   { label: '🪟 Zoom Toggle', symbol: '🪟', color: '#2d8cff', action: { type: 'window-toggle', winApp: 'zoom', winApp2: 'jwlibrary' }, text: 'Zoom' },
 ];
@@ -49,7 +54,7 @@ function renderGrid() {
     const b = getButton(k);
     const cell = document.createElement('div');
     cell.className = 'cell' + (k === selected ? ' selected' : '') + (status.lastPressed === k ? ' active' : '');
-    cell.innerHTML = `<img src="/api/preview/${k}?v=${previewVer}" alt=""><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}${b.action.type.startsWith('preset') ? ' ' + (b.action.preset ?? '') : ''}${b.action.type === 'position-recall' ? ' (' + (b.action.posPan ?? 0) + ',' + (b.action.posTilt ?? 0) + ',' + (b.action.posZoom ?? 0) + ')' : ''}</div>`;
+    cell.innerHTML = `<img src="/api/preview/${k}?v=${previewVer}" alt=""><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}${b.action.type.startsWith('preset') ? ' ' + (b.action.preset ?? '') : ''}${(b.action.type === 'atem-program' || b.action.type === 'atem-preview') ? ' ' + (b.action.atemInput ?? 1) : ''}${b.action.type === 'position-recall' ? ' (' + (b.action.posPan ?? 0) + ',' + (b.action.posTilt ?? 0) + ',' + (b.action.posZoom ?? 0) + ')' : ''}</div>`;
     cell.onclick = () => { selected = k; renderGrid(); renderEditor(); };
     grid.appendChild(cell);
   }
@@ -66,6 +71,7 @@ function renderEditor() {
   $('bPreview').src = `/api/preview/${selected}?v=${previewVer}`;
   $('bActionType').value = b.action.type || 'none';
   $('bPreset').value = b.action.preset ?? 1;
+  $('bAtemInput').value = b.action.atemInput ?? 1;
   $('bPosPan').value = b.action.posPan ?? 0;
   $('bPosTilt').value = b.action.posTilt ?? 0;
   $('bPosZoom').value = b.action.posZoom ?? 0;
@@ -93,7 +99,7 @@ function renderEditor() {
 function camCaps() { return capabilities[settings.camera.type] || capabilities['ptzoptics-http'] || []; }
 function actionAllowed(type) {
   const caps = camCaps();
-  if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-')) return true;
+  if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-') || type.startsWith('atem-')) return true;
   if (type.startsWith('move-')) return caps.includes('move');
   if (type.startsWith('zoom-')) return caps.includes('zoom');
   if (type.startsWith('focus-')) return caps.includes('focus');
@@ -108,6 +114,7 @@ function refreshActionOptions() {
 function updateActionRows() {
   const t = $('bActionType').value;
   $('rowPreset').style.display = t.startsWith('preset') ? '' : 'none';
+  $('rowAtem').style.display = (t === 'atem-program' || t === 'atem-preview') ? '' : 'none';
   $('rowPosition').style.display = t.startsWith('position') ? '' : 'none';
   $('rowOsc').style.display = t === 'osc-custom' ? '' : 'none';
   $('rowSerial').style.display = t === 'serial-send' ? '' : 'none';
@@ -143,6 +150,9 @@ function applyEditor(saveNow) {
       b.action.nudge = true;
       b.action.pulseMs = parseInt($('bPulseMs').value || '120', 10);
     }
+  }
+  if (b.action.type.startsWith('atem-')) {
+    b.action.atemInput = parseInt($('bAtemInput').value || '1', 10);
   }
   if (b.action.type.startsWith('window-')) {
     b.action.winApp = $('bWinAppA').value;
@@ -243,6 +253,33 @@ async function loadUvcDevices() {
   } catch (e) { /* optional */ }
 }
 
+// ---- ATEM switcher form (v2.1.0) ----
+function collectSwitcher() {
+  const sw = { ...(settings.switcher || {}) };
+  sw.enabled = $('swEnabled').checked;
+  sw.transport = 'ethernet';
+  sw.address = $('swAddress').value.trim();
+  sw.port = parseInt($('swPort').value || '9910', 10) || 9910;
+  return sw;
+}
+function applySwitcherToForm() {
+  const sw = settings.switcher || {};
+  $('swEnabled').checked = !!sw.enabled;
+  $('swTransport').value = 'ethernet';
+  $('swAddress').value = sw.address || '';
+  $('swPort').value = sw.port || 9910;
+  const st = (status && status.switcher) || {};
+  $('swStatus').textContent = st.connected
+    ? `Connected: ${st.productName || 'ATEM'} — on air: input ${st.program} (${st.programName || ''})`
+    : (sw.address ? 'Not connected right now — Test below proves the ATEM answers.' : '');
+}
+async function postSwitcherNow() {
+  const sent = collectSwitcher();
+  const r = await api('/api/switcher', sent);
+  if (r.ok) settings.switcher = sent;
+  return r;
+}
+
 function collectSerialDevice() {
   const d = { ...(settings.serialDevice || {}) };
   d.name = $('sdName').value;
@@ -279,6 +316,7 @@ async function loadEditorSettings() {
   const sp = $('startupPreset'); if (sp && sp.options.length) sp.value = String(settings.startupPreset ?? 1);
   applyCameraToForm();
   applySerialDeviceToForm();
+  applySwitcherToForm();
   return true;
 }
 
@@ -293,6 +331,7 @@ async function saveAll() {
   }
   settings.camera = collectCamera();
   settings.serialDevice = collectSerialDevice();
+  settings.switcher = collectSwitcher();
   settings.deckModel = $('deckModel').value;
   settings.brightness = parseInt($('brightness').value, 10);
   settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
@@ -374,13 +413,30 @@ function renderScanResults(results) {
   results.forEach(r => {
     const tr = document.createElement('tr');
     if (r.likelyPtzOptics) tr.style.background = '#e6ffed';
-    const name = r.cameraName || r.title || r.model || '';
+    const name = r.cameraName || r.switcherName || r.title || r.model || '';
     tr.innerHTML = `<td><b>${esc(r.ip)}</b></td><td>${esc(r.kind)}${name ? ' — ' + esc(name) : ''}</td><td>${esc((r.protocols || []).join(', '))}</td><td>${(r.streamUrls || []).map(u => esc(u)).join('<br>')}</td>`;
     const tdOpen = document.createElement('td');
     tdOpen.innerHTML = r.webUrl ? `<a href="${esc(r.webUrl)}" target="_blank" rel="noopener">Open its web page</a>` : '';
     const tdUse = document.createElement('td');
+    if (r.atem) {
+      const swBtn = document.createElement('button');
+      swBtn.textContent = 'Use this switcher';
+      swBtn.onclick = async () => {
+        $('swEnabled').checked = true;
+        $('swAddress').value = r.ip;
+        $('swPort').value = 9910;
+        const res = await postSwitcherNow();
+        if (res.ok) {
+          const t = await api('/api/switcher-test', {});
+          $('swTestResult').textContent = t.ok ? `✔ ATEM at ${r.ip} answers — ${t.info || ''}` : ('Switcher set to ' + r.ip + ' but the test failed: ' + (t.error || t.info || ''));
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else $('swTestResult').textContent = 'Could not set switcher: ' + (res.error || 'unknown');
+      };
+      tdUse.appendChild(swBtn);
+    }
     const btn = document.createElement('button');
     btn.textContent = 'Use this camera';
+    if (r.atem && !(r.protocols || []).some(p => p !== 'atem')) btn.style.display = 'none';
     btn.onclick = async () => {
       // Fill the form from the finding, then apply it live.
       const proto = r.protocols || [];
@@ -430,6 +486,7 @@ async function init() {
   sel.innerHTML = Object.values(models).map(m => `<option value="${m.id}">${m.name}</option>`).join('');
   sel.value = settings.deckModel;
   applyCameraToForm();
+  applySwitcherToForm();
   loadPorts(); loadUvcDevices();
   // serial-device port list mirrors the VISCA port list
   try {
@@ -522,6 +579,18 @@ $('scanBtn').onclick = async () => {
     } else $('scanStatus').textContent = 'Scan failed: ' + (r.error || 'unknown');
   } catch (e) { $('scanStatus').textContent = 'Scan failed: ' + e; }
   $('scanBtn').disabled = false;
+};
+$('useSwNow').onclick = async () => {
+  const r = await postSwitcherNow();
+  $('swTestResult').textContent = r.ok ? '✔ Switcher updated — effective immediately.' : ('Could not set switcher: ' + (r.error || 'unknown'));
+  refreshStatus();
+};
+$('testSw').onclick = async () => {
+  await postSwitcherNow();
+  $('swTestResult').textContent = 'Testing — real handshake with the ATEM…';
+  const r = await api('/api/switcher-test', {});
+  $('swTestResult').textContent = r.ok ? ('Switcher OK ✔ ' + (r.info || '')) : ('No answer: ' + (r.error || r.info || 'unreachable'));
+  refreshStatus();
 };
 $('testCam').onclick = async () => {
   await postCameraNow();
@@ -642,9 +711,25 @@ window.addEventListener('pagehide', releaseAllKeys);
 document.addEventListener('visibilitychange', () => { if (document.hidden) releaseAllKeys(); });
 
 function markLiveActive() {
+  const sw = (status && status.switcher) || {};
   document.querySelectorAll('.livecell').forEach(c => {
     const k = parseInt(c.dataset.key, 10);
     c.classList.toggle('active', status.lastPressed === k);
+    // ATEM tally frames (v2.1.0): red while this button's input is
+    // on air, green while it is in preview — same meaning as the
+    // frames painted on the physical deck.
+    let tallyPgm = false, tallyPvw = false;
+    if (sw.connected && settings) {
+      const b = settings.buttons.find(x => x.key === k);
+      const a = b && b.action;
+      if (a && (a.type === 'atem-program' || a.type === 'atem-preview')) {
+        const inp = a.atemInput ?? 1;
+        tallyPgm = !!sw.program && inp === sw.program;
+        tallyPvw = !tallyPgm && !!sw.preview && inp === sw.preview;
+      }
+    }
+    c.classList.toggle('tally-program', tallyPgm);
+    c.classList.toggle('tally-preview', tallyPvw);
   });
 }
 function buildLiveGrid(el) {
@@ -702,11 +787,35 @@ function renderDash() {
   const prevHtml = p.configured
     ? `<div><b>Stream:</b> ${esc(p.url)}</div><div><b>Gateway:</b> ${esc(p.gateway || '')}</div>`
     : '<div>No preview stream configured — set a Preview stream URL in Settings.</div>';
+  const sw = status.switcher || {};
+  let swHtml;
+  if (!sw.address) {
+    swHtml = '<div>No ATEM switcher configured — add one in Settings if this hall has one.</div>';
+  } else if (sw.connected) {
+    const t = sw.test;
+    swHtml = `<div><b>${esc(sw.productName || 'ATEM')}</b> at ${esc(sw.address)}:${sw.port}</div>` +
+      `<div><b>On air:</b> input ${sw.program} (${esc(sw.programName || '')})</div>` +
+      `<div><b>Preview:</b> input ${sw.preview} (${esc(sw.previewName || '')})</div>` +
+      (t ? `<div class="note">Last test ${esc(t.testedAt || '')}: ${t.ok ? '✔ OK' : '✘ ' + esc(t.message)}</div>` : '');
+  } else {
+    const t = sw.test;
+    swHtml = `<div><b>Configured:</b> ${esc(sw.address)}:${sw.port} — ${sw.enabled ? 'control ON' : 'control OFF'}</div>` +
+      (t ? `<div><b>Connection test:</b> ${t.ok ? '✔ OK — ' + esc(t.message) : '✘ FAILED — ' + esc(t.message)}</div><div class="note">Tested ${esc(t.testedAt || '')}</div>` : '<div><b>Connection test:</b> running…</div>');
+  }
+  if (sw.movedHint) {
+    swHtml += `<div class="warn">This ATEM seems to have moved: a switcher named ${esc(sw.movedHint.name)} answered the last scan at ${esc(sw.movedHint.ip)} (it is configured as ${esc(sw.movedHint.configuredAddress)}). <button type="button" id="swMovedBtn">Use ${esc(sw.movedHint.ip)}</button></div>`;
+  }
   $('statusCards').innerHTML =
     `<fieldset><legend>Configured camera</legend>${camRows}</fieldset>` +
     `<fieldset><legend>Camera connection</legend>${testHtml}</fieldset>` +
     `<fieldset><legend>Stream Deck</legend>${deckHtml}</fieldset>` +
-    `<fieldset><legend>Preview</legend>${prevHtml}</fieldset>`;
+    `<fieldset><legend>Preview</legend>${prevHtml}</fieldset>` +
+    `<fieldset><legend>Video switcher (ATEM)</legend>${swHtml}</fieldset>`;
+  const mv = $('swMovedBtn');
+  if (mv) mv.onclick = async () => {
+    const r = await api('/api/switcher', { address: sw.movedHint.ip, enabled: true });
+    if (r.ok) { $('dashStatus').textContent = 'Switcher address updated to ' + sw.movedHint.ip + ' — testing…'; await api('/api/switcher-test', {}); refreshStatus(); }
+  };
   markLiveActive();
 }
 

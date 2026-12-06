@@ -94,6 +94,10 @@ type scanResult struct {
 	ViscaPort  int      `json:"viscaPort,omitempty"`
 	OnvifPort  int      `json:"onvifPort,omitempty"`
 	WebURL     string   `json:"webUrl,omitempty"`
+	// v2.1.0: ATEM switcher finding (atem.go). SwitcherName is the
+	// product name the ATEM reported about itself ("ATEM Mini").
+	Atem         bool   `json:"atem,omitempty"`
+	SwitcherName string `json:"switcherName,omitempty"`
 }
 
 // scanIdentify is indirected for tests (fake camera).
@@ -264,6 +268,18 @@ func probeRTSP(ip string) []string {
 	return out
 }
 
+// probeAtem sends the ATEM connection hello over UDP 9910; a real
+// ATEM completes the handshake and reports its product name in the
+// state dump that follows. Read-only: a hello cannot switch
+// anything. (v2.1.0 — the switcher counterpart of the camera probes.)
+func probeAtem(ip string) (found bool, name string) {
+	st, err := atemProbeState(fmt.Sprintf("%s:%d", ip, atemDefaultPort), 700*time.Millisecond)
+	if err != nil {
+		return false, ""
+	}
+	return true, st.ProductName
+}
+
 // ---------- result assembly (unit-tested) ----------
 
 type probeFindings struct {
@@ -274,6 +290,8 @@ type probeFindings struct {
 	onvifName  string
 	onvifModel string
 	rtspURLs   []string
+	atem       bool
+	atemName   string
 }
 
 // assembleScanResult merges per-protocol findings into one result
@@ -291,6 +309,9 @@ func assembleScanResult(ip string, f probeFindings, started time.Time) *scanResu
 	}
 	if len(f.rtspURLs) > 0 {
 		protocols = append(protocols, "rtsp")
+	}
+	if f.atem {
+		protocols = append(protocols, "atem")
 	}
 	if len(protocols) == 0 {
 		return nil
@@ -311,7 +332,11 @@ func assembleScanResult(ip string, f probeFindings, started time.Time) *scanResu
 	if r.StreamURLs == nil {
 		r.StreamURLs = []string{}
 	}
+	r.Atem = f.atem
+	r.SwitcherName = f.atemName
 	switch {
+	case f.atem && f.viscaPort == 0 && !f.onvif && len(f.rtspURLs) == 0 && f.http == nil:
+		r.Kind = "ATEM switcher (Blackmagic)"
 	case r.LikelyPtzOptics:
 		r.Kind = "PTZOptics camera (likely)"
 	case f.onvif && f.viscaPort > 0:
@@ -390,6 +415,11 @@ var scanProbe = func(ip string) *scanResult {
 	go func() {
 		defer wg.Done()
 		f.rtspURLs = probeRTSP(ip)
+	}()
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		f.atem, f.atemName = probeAtem(ip)
 	}()
 	wg.Wait()
 	// Merge the two ONVIF probes (each wrote only its own locals).

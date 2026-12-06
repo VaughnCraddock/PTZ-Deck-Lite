@@ -137,6 +137,26 @@
   the port reboots the Arduino; the port then stays open.</p>
 </fieldset>
 
+<fieldset id="switcherPanel">
+  <legend>Video switcher — ATEM (optional)</legend>
+  <label><input id="swEnabled" type="checkbox"> Enable ATEM switcher control from the deck</label>
+  <label>Connection
+    <select id="swTransport">
+      <option value="ethernet">Ethernet (network)</option>
+      <option value="usb" disabled>USB — coming in a later version</option>
+    </select>
+  </label>
+  <label>IP <input id="swAddress" size="14" placeholder="192.168.1.240"></label>
+  <label>Port <input id="swPort" size="6" type="number" placeholder="9910"></label>
+  <span id="swStatus" class="note"></span>
+  <p>
+    <button id="useSwNow" type="button">Use this switcher now</button>
+    <button id="testSw" type="button">Test switcher connection</button>
+    <span id="swTestResult"></span>
+  </p>
+  <p class="note">For a Blackmagic ATEM (Mini / Mini Pro / Extreme) on the same network: plug an Ethernet cable from the ATEM into the hall switch — the USB cable can stay plugged in for the webcam feed at the same time. Give the ATEM a fixed address if you can (set once in Blackmagic's Switcher Utility over USB, or reserve its address on the router); if its address ever changes, the scanner below can find it again. Once this is on, give any button below an <b>“Switcher (ATEM)”</b> action — one button takes Camera (input 1) to air, another takes Media (input 2), mixed freely with the camera buttons, and the button lights red while its input is live. The ATEM itself can stay hidden in the rack.</p>
+</fieldset>
+
 <fieldset id="scanPanel">
   <legend>Find cameras on the network</legend>
   <label>Subnet to scan
@@ -147,8 +167,8 @@
   <span id="scanStatus" class="note"></span>
   <div id="scanResults"></div>
   <p class="note">Scans this PC's subnet (every address .1–.254) and probes each device for a web page,
-  VISCA over IP, ONVIF and RTSP video streams — it can take up to about 30 seconds.
-  Click <b>Use this camera</b> on a result and the fields above update instantly.</p>
+  VISCA over IP, ONVIF, RTSP video streams and ATEM switchers — it can take up to about 30 seconds.
+  Click <b>Use this camera</b> or <b>Use this switcher</b> on a result and the fields above update instantly.</p>
 </fieldset>
 
 <fieldset>
@@ -202,7 +222,11 @@
         <option value="position-save">Position: Capture current camera position onto this button</option>
         <option value="osc-custom">Custom OSC message (OBSBOT)</option>
         <option value="serial-send">Serial device: send command (mic stand / USB COM port)</option>
-                                        <option value="window-show">Window: show an app's second window fullscreen on a display (JW Library / Zoom)</option>
+        <option value="atem-program">Switcher (ATEM): take an input to Program — on air</option>
+        <option value="atem-preview">Switcher (ATEM): load an input into Preview</option>
+        <option value="atem-cut">Switcher (ATEM): CUT transition</option>
+        <option value="atem-auto">Switcher (ATEM): AUTO transition</option>
+        <option value="window-show">Window: show an app's second window fullscreen on a display (JW Library / Zoom)</option>
         <option value="window-toggle">Window: toggle two apps on the program display (Zoom ⇄ JW Library)</option>
         <option value="home">Home</option>
         <option value="move-up">Move Up (hold)</option>
@@ -220,6 +244,7 @@
       </select>
     </td></tr>
     <tr id="rowPreset"><td>Preset number</td><td><input id="bPreset" type="number" min="1" max="255" size="5"> <span class="note">Counted from 1: preset 1 is the camera's first preset (VISCA cameras store it as 0 — the app offsets it for you).</span></td></tr>
+    <tr id="rowAtem"><td>ATEM input</td><td><input id="bAtemInput" type="number" min="1" max="8" size="4"> <span class="note">The ATEM input this button calls — in the standard hall layout 1 is Camera and 2 is Media. The button lights red while its input is on air, green while it sits in preview.</span></td></tr>
     <tr id="rowPosition"><td>Position (stored on button)</td><td>
       Pan <input id="bPosPan" type="number" size="5">
       Tilt <input id="bPosTilt" type="number" size="5">

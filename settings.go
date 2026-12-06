@@ -57,6 +57,19 @@ type Action struct {
 	WinProcess2 string `json:"winProcess2,omitempty"`
 	WinTitle2   string `json:"winTitle2,omitempty"`
 	WinDisplay  *int   `json:"winDisplay,omitempty"` // 1-based, as listed in the editor's display dropdown
+	// Switcher buttons (v2.1.0, atem.go): "atem-program" takes this
+	// input straight to air, "atem-preview" loads it into preview;
+	// "atem-cut" / "atem-auto" ignore it. 1-based, matching the
+	// numbers printed on the ATEM itself (1 = Camera, 2 = Media in
+	// the standard Kingdom Hall layout).
+	AtemInput *int `json:"atemInput,omitempty"`
+}
+
+func (a *Action) AtemInputOr(d int) int {
+	if a != nil && a.AtemInput != nil {
+		return *a.AtemInput
+	}
+	return d
 }
 
 func (a *Action) PresetOr(d int) int {
@@ -184,12 +197,56 @@ type SerialDevice struct {
 	Baud    int    `json:"baud"`
 }
 
+// Switcher is the ATEM video switcher section (v2.1.0, atem.go).
+// Settings files written before v2.1.0 have no "switcher" key at
+// all; loadSettings starts from defaultSettings(), so an absent
+// section lands on the defaults below — disabled, Ethernet, port
+// 9910 — and nothing about the existing setup changes.
+type Switcher struct {
+	Enabled bool `json:"enabled"`
+	// Transport is "ethernet" in this version. "usb" is a designed
+	// phase 2 (ATEM-DESIGN.md) and is rejected by the API until the
+	// USB transport exists, so the field can never claim a wire the
+	// app cannot actually speak.
+	Transport string `json:"transport"`
+	Address   string `json:"address"`
+	Port      int    `json:"port"`
+	// Name is the product name the switcher last reported about
+	// itself ("ATEM Mini"). The app fills it in from the connection
+	// test; the scanner's moved-ATEM hint compares against it.
+	Name string `json:"name"`
+}
+
+func switcherDefaults() Switcher {
+	return Switcher{Enabled: false, Transport: "ethernet", Address: "", Port: 9910, Name: ""}
+}
+
+// migrateSwitcher fills zero fields of a loaded switcher section
+// from the defaults (an existing file may carry a partial section)
+// and coerces values this version cannot honor — a hand-edited or
+// imported file claiming transport "usb" or port 99999 must not
+// silently load: Ethernet is the only wire v2.1.0 speaks, so
+// anything else becomes Ethernet, and an out-of-range port becomes
+// the ATEM default. (Adversarial review finding #4: validation must
+// hold on EVERY load/save path, not just POST /api/switcher.)
+func migrateSwitcher(sw Switcher) Switcher {
+	d := switcherDefaults()
+	if sw.Transport != "ethernet" {
+		sw.Transport = d.Transport
+	}
+	if sw.Port < 1 || sw.Port > 65535 {
+		sw.Port = d.Port
+	}
+	return sw
+}
+
 type Settings struct {
 	Port         int          `json:"port"`
 	DeckModel    string       `json:"deckModel"`
 	Brightness   int          `json:"brightness"`
 	Camera       Camera       `json:"camera"`
 	SerialDevice SerialDevice `json:"serialDevice"`
+	Switcher     Switcher     `json:"switcher"`
 	Buttons      []*Button    `json:"buttons"`
 	// StartupPreset: on launch the app sends the camera to this preset
 	// (app numbering, from 1). nil = never chosen, defaults to 1;
@@ -278,35 +335,21 @@ func migrateCamera(c Camera) Camera {
 }
 
 // freshDefaultButtons is the layout a BRAND-NEW settings file
-// starts with: the standard 15-key camera layout (moves and zoom
-// around the edge, Home in the middle, the five house presets, and
-// one red preset-save) — the same layout the shipped settings.json
-// carries. This is used only when no settings file exists at all;
+// starts with (v2.1.0): the standard Kingdom Hall switcher row —
+// CAMERA and MEDIA take ATEM inputs 1 and 2 to air, with CUT and
+// AUTO beside them — the same four the editor's ATEM quick-picks
+// produce. This is used only when no settings file exists at all;
 // an existing file's buttons are never touched by it.
 func freshDefaultButtons() []*Button {
-	pan, tilt, zoom := 10, 10, 5
-	p1, p2, p3, p4, p5 := 1, 2, 3, 4, 5
-	mk := func(key int, label, symbol, color string, a *Action) *Button {
-		return &Button{Key: key, Label: label, Symbol: symbol, Color: color, TextColor: "#ffffff", Image: "", Action: a}
+	in1, in2 := 1, 2
+	mk := func(key int, label, color string, a *Action) *Button {
+		return &Button{Key: key, Label: label, Symbol: "", Color: color, TextColor: "#ffffff", Image: "", Action: a}
 	}
-	move := func(t string) *Action { return &Action{Type: t, PanSpeed: &pan, TiltSpeed: &tilt} }
-	recall := func(p *int) *Action { return &Action{Type: "preset-recall", Preset: p} }
 	return []*Button{
-		mk(0, "Up", "\u25b2", "#333333", move("move-up")),
-		mk(1, "Zoom In", "+", "#333333", &Action{Type: "zoom-in", Speed: &zoom}),
-		mk(2, "Wide", "", "#1f6feb", recall(&p1)),
-		mk(3, "Lectern", "", "#2ea043", recall(&p2)),
-		mk(4, "Piano", "", "#d29922", recall(&p3)),
-		mk(5, "Left", "\u25c0", "#333333", move("move-left")),
-		mk(6, "Home", "\u2302", "#555555", &Action{Type: "home"}),
-		mk(7, "Right", "\u25b6", "#333333", move("move-right")),
-		mk(8, "Platform", "", "#1f6feb", recall(&p4)),
-		mk(9, "Choir", "", "#1f6feb", recall(&p5)),
-		mk(10, "Down", "\u25bc", "#333333", move("move-down")),
-		mk(11, "Zoom Out", "\u2212", "#333333", &Action{Type: "zoom-out", Speed: &zoom}),
-		mk(12, "Save: Lectern", "", "#b62324", &Action{Type: "preset-save", Preset: &p2}),
-		mk(13, "", "", "#111111", &Action{Type: "none"}),
-		mk(14, "", "", "#111111", &Action{Type: "none"}),
+		mk(0, "Camera", "#8b1a1a", &Action{Type: "atem-program", AtemInput: &in1}),
+		mk(1, "Media", "#1f6feb", &Action{Type: "atem-program", AtemInput: &in2}),
+		mk(2, "CUT", "#333333", &Action{Type: "atem-cut"}),
+		mk(3, "AUTO", "#333333", &Action{Type: "atem-auto"}),
 	}
 }
 
@@ -315,6 +358,7 @@ func defaultSettings() *Settings {
 		Port: 8088, DeckModel: "original", Brightness: 80,
 		Camera:       cameraDefaults(),
 		SerialDevice: SerialDevice{Name: "Mic Stand (Arduino)", ComPort: "COM3", Baud: 9600},
+		Switcher:     switcherDefaults(),
 		Buttons:      []*Button{},
 	}
 }
@@ -341,8 +385,8 @@ func loadSettings() *Settings {
 	data, err := os.ReadFile(settingsPath)
 	if err != nil {
 		// No settings file at all: a fresh install starts with the
-		// standard layout (freshDefaultButtons). An EXISTING file
-		// never gets buttons added to it — see below.
+		// standard switcher row (freshDefaultButtons). An EXISTING
+		// file never gets buttons added to it — see below.
 		s := defaultSettings()
 		s.Buttons = freshDefaultButtons()
 		return s
@@ -353,6 +397,7 @@ func loadSettings() *Settings {
 		return s
 	}
 	s.Camera = migrateCamera(s.Camera)
+	s.Switcher = migrateSwitcher(s.Switcher)
 	if s.SerialDevice.ComPort == "" && s.SerialDevice.Name == "" && s.SerialDevice.Baud == 0 {
 		s.SerialDevice = SerialDevice{Name: "Mic Stand (Arduino)", ComPort: "COM3", Baud: 9600}
 	}

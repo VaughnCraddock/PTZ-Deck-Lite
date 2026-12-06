@@ -240,6 +240,85 @@ func apiGuard(next http.Handler) http.Handler {
 	})
 }
 
+// ---------- ATEM switcher status (v2.1.0) ----------
+
+// lastScanResults holds the most recent /api/scan results in memory
+// so the moved-ATEM hint can compare them against the configured
+// switcher between scans.
+var (
+	scanMu          sync.Mutex
+	lastScanResults []scanResult
+)
+
+func rememberScanResults(r []scanResult) {
+	scanMu.Lock()
+	defer scanMu.Unlock()
+	lastScanResults = r
+}
+
+// movedAtemHint implements the design's moved-ATEM recovery: the
+// configured switcher is not answering (last test failed or no live
+// session), the app remembers the switcher's reported name, and the
+// most recent scan found an ATEM with that same name at a DIFFERENT
+// address. Returns nil when there is nothing to offer.
+func movedAtemHint() map[string]any {
+	stateMu.Lock()
+	sw := settings.Switcher
+	stateMu.Unlock()
+	if sw.Name == "" || strings.TrimSpace(sw.Address) == "" {
+		return nil
+	}
+	if st, ok := switcherClient.connectedTo(atemTargetAddress(sw)); ok && st.Connected {
+		return nil // it answers where it should — nothing moved
+	}
+	if t := lastSwitcherTest(); t != nil && t.OK {
+		return nil
+	}
+	scanMu.Lock()
+	defer scanMu.Unlock()
+	for _, r := range lastScanResults {
+		if r.Atem && r.SwitcherName == sw.Name && r.IP != sw.Address {
+			return map[string]any{"ip": r.IP, "name": r.SwitcherName, "configuredAddress": sw.Address}
+		}
+	}
+	return nil
+}
+
+func switcherStatusObj() map[string]any {
+	stateMu.Lock()
+	sw := settings.Switcher
+	stateMu.Unlock()
+	obj := map[string]any{
+		"enabled":   sw.Enabled,
+		"transport": sw.Transport,
+		"address":   sw.Address,
+		"port":      sw.Port,
+		"name":      sw.Name,
+		"connected": false,
+		"test":      lastSwitcherTest(),
+	}
+	if st, ok := switcherClient.currentState(); ok && st.Connected {
+		inputs := []atemInputInfo{}
+		for i := 1; i <= 8; i++ {
+			if info, has := st.Inputs[i]; has {
+				inputs = append(inputs, info)
+			}
+		}
+		obj["connected"] = true
+		obj["productName"] = st.ProductName
+		obj["version"] = st.Version
+		obj["program"] = st.Program
+		obj["preview"] = st.Preview
+		obj["programName"] = st.inputName(st.Program)
+		obj["previewName"] = st.inputName(st.Preview)
+		obj["inputs"] = inputs
+	}
+	if hint := movedAtemHint(); hint != nil {
+		obj["movedHint"] = hint
+	}
+	return obj
+}
+
 func statusObj() map[string]any {
 	ready, msg := driverStatus(settings.Camera)
 	d := deck.infoSnapshot()
@@ -255,6 +334,7 @@ func statusObj() map[string]any {
 		"cameraStatus":       camStatus{Ready: ready, Message: msg},
 		"camera":             publicCamera(settings.Camera),
 		"cameraTest":         lastCameraTest(),
+		"switcher":           switcherStatusObj(),
 		"preview":            previewStatusObj(),
 		"allowNetworkAccess": settings.AllowNetwork(),
 		"version":            appVersion,
@@ -283,6 +363,7 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 	logf("[key] #%d %s (%s) — label=%q action=%s", keyIndex+1, strings.ToUpper(phase), source, b.Label, atype)
 	ctx := &actionCtx{
 		serialDevice: s.SerialDevice,
+		switcher:     s.Switcher,
 		savePosition: func(pos map[string]int) {
 			stateMu.Lock()
 			defer stateMu.Unlock()
@@ -305,6 +386,9 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 		outcome = "FAIL"
 	}
 	line := fmt.Sprintf("[camera] #%d %s via %s -> %s: %s", keyIndex+1, phase, cameraTypeOf(s.Camera), targetDesc(s.Camera), outcome)
+	if strings.HasPrefix(atype, "atem-") {
+		line = fmt.Sprintf("[switcher] #%d %s -> ATEM at %s: %s", keyIndex+1, phase, atemTargetAddress(s.Switcher), outcome)
+	}
 	if phase == "down" && (atype == "preset-recall" || atype == "preset-save") {
 		if note := presetMappingNote(s.Camera, b.Action.PresetOr(1)); note != "" {
 			line += " — " + note
@@ -377,6 +461,7 @@ func routes() http.Handler {
 			return
 		}
 		next.Camera = migrateCamera(next.Camera)
+		next.Switcher = migrateSwitcher(next.Switcher)
 		if _, ok := editorModels[next.DeckModel]; !ok {
 			next.DeckModel = "original"
 		}
@@ -402,6 +487,7 @@ func routes() http.Handler {
 		s := settings
 		stateMu.Unlock()
 		_ = saveSettings(s)
+		configureAtem()
 		deck.repaint(s, lastPressed)
 		sendJSON(w, 200, map[string]any{"ok": true})
 	})
@@ -516,6 +602,7 @@ func routes() http.Handler {
 			}
 		}
 		fmt.Printf("[scan] Done in %dms — %d web devices, %d likely PTZOptics\n", ms, len(results), ptz)
+		rememberScanResults(results)
 		sendJSON(w, 200, map[string]any{"ok": true, "subnet": subnet, "scannedMs": ms, "results": results})
 	})
 	mux.HandleFunc("POST /api/repaint", func(w http.ResponseWriter, r *http.Request) {
@@ -532,6 +619,61 @@ func routes() http.Handler {
 		if res.HTTPStatus != 0 {
 			out["status"] = res.HTTPStatus
 		}
+		if !res.OK {
+			out["error"] = res.Message
+		}
+		sendJSON(w, 200, out)
+	})
+	mux.HandleFunc("POST /api/switcher", func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]json.RawMessage
+		_ = json.Unmarshal(readBody(r), &body)
+		stateMu.Lock()
+		next := settings.Switcher
+		if raw, ok := body["enabled"]; ok {
+			var v bool
+			if err := json.Unmarshal(raw, &v); err == nil {
+				next.Enabled = v
+			}
+		}
+		if raw, ok := body["transport"]; ok {
+			var v string
+			_ = json.Unmarshal(raw, &v)
+			if v != "" && v != "ethernet" {
+				stateMu.Unlock()
+				sendJSON(w, 400, map[string]any{"ok": false, "error": "Only the Ethernet transport is available in this version — USB control is a later phase"})
+				return
+			}
+			next.Transport = "ethernet"
+		}
+		if raw, ok := body["address"]; ok {
+			var v string
+			_ = json.Unmarshal(raw, &v)
+			v = strings.TrimSpace(v)
+			if v != "" && !ipRe.MatchString(v) {
+				stateMu.Unlock()
+				sendJSON(w, 400, map[string]any{"ok": false, "error": "That does not look like an IP address"})
+				return
+			}
+			next.Address = v
+		}
+		if raw, ok := body["port"]; ok {
+			var v float64
+			if err := json.Unmarshal(raw, &v); err == nil && v > 0 && v < 65536 {
+				next.Port = int(v)
+			}
+		}
+		settings.Switcher = migrateSwitcher(next)
+		s := settings
+		stateMu.Unlock()
+		_ = saveSettings(s)
+		configureAtem()
+		logf("[switcher] Switcher set: enabled=%v transport=%s address=%s", s.Switcher.Enabled, s.Switcher.Transport, atemTargetAddress(s.Switcher))
+		sendJSON(w, 200, map[string]any{"ok": true, "switcher": switcherStatusObj()})
+	})
+	mux.HandleFunc("POST /api/switcher-test", func(w http.ResponseWriter, r *http.Request) {
+		_ = readBody(r)
+		res := runSwitcherTestNow()
+		out := map[string]any{"ok": res.OK, "info": res.Message, "test": res}
 		if !res.OK {
 			out["error"] = res.Message
 		}

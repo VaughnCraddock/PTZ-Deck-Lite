@@ -268,10 +268,43 @@ func renderPNG(b *Button, size int, highlighted bool) []byte {
 	return buf.Bytes()
 }
 
-// renderKeyImage is the render used for real key surfaces (the
-// physical deck and the web previews).
+// renderButtonTally draws a button plus its ATEM tally frame
+// (v2.1.0): tally 1 = this button's input is ON AIR (red frame),
+// 2 = in preview (green frame), 0 = no frame. The frame is drawn
+// over the gold last-pressed border so a live input stays obvious
+// even on the button just pressed.
+func renderButtonTally(b *Button, size int, highlighted bool, tally int) *image.NRGBA {
+	img := renderButton(b, size, highlighted)
+	if tally == 0 {
+		return img
+	}
+	col := color.NRGBA{40, 200, 80, 255} // preview green
+	if tally == 1 {
+		col = color.NRGBA{255, 45, 45, 255} // on-air red
+	}
+	w := 5
+	if size < 80 {
+		w = 4
+	}
+	for t := 0; t < w; t++ {
+		for x := 0; x < size; x++ {
+			img.SetNRGBA(x, t, col)
+			img.SetNRGBA(x, size-1-t, col)
+		}
+		for y := 0; y < size; y++ {
+			img.SetNRGBA(t, y, col)
+			img.SetNRGBA(size-1-t, y, col)
+		}
+	}
+	return img
+}
+
+// renderKeyImage is the tally-aware render used for real key
+// surfaces (the physical deck and the web previews): identical to
+// renderButton when no switcher is live, so existing buttons render
+// exactly as before.
 func renderKeyImage(b *Button, size int, highlighted bool) *image.NRGBA {
-	return renderButton(b, size, highlighted)
+	return renderButtonTally(b, size, highlighted, buttonTally(b))
 }
 
 func renderKeyPNG(b *Button, size int, highlighted bool) []byte {
