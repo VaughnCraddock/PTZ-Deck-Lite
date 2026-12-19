@@ -39,6 +39,7 @@ from `rsrc_windows_amd64.syso` (regenerate with goversioninfo from
 | File | Job |
 |---|---|
 | `main.go` | Startup wiring: settings → deck → web server (file header = full tour) |
+| `conflicts.go` | Startup conflict check (v2.6.0): before any device opens, scan for other control apps (Stream Deck software, Companion, ...) that would fight this one for the equipment; `_windows`/`_other` halves do the scan, prompts and app closing |
 | `server.go` | The `/api/*` JSON API — identical paths/shapes to the Node server |
 | `settings.go` | settings.json format, defaults, migration |
 | `models.go` | Editor grids + USB hardware IDs (from the Elgato core library) |

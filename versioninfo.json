@@ -6,28 +6,28 @@
     "FileSubType": "00",
     "FileType": "01",
     "FileVersion": {
+      "Build": 0,
       "Major": 2,
-      "Minor": 5,
-      "Patch": 0,
-      "Build": 0
+      "Minor": 6,
+      "Patch": 0
     },
     "ProductVersion": {
+      "Build": 0,
       "Major": 2,
-      "Minor": 5,
-      "Patch": 0,
-      "Build": 0
+      "Minor": 6,
+      "Patch": 0
     }
   },
   "StringFileInfo": {
     "Comments": "Made by Vaughn Craddock - licensed under AGPLv3",
     "CompanyName": "Vaughn Craddock",
     "FileDescription": "PTZ Deck Lite - Stream Deck camera controller",
-    "FileVersion": "2.5.0",
+    "FileVersion": "2.6.0",
     "InternalName": "PTZ-Deck-Lite",
     "LegalCopyright": "Vaughn Craddock",
     "OriginalFilename": "PTZ-Deck-Lite.exe",
     "ProductName": "PTZ Deck Lite",
-    "ProductVersion": "2.5.0"
+    "ProductVersion": "2.6.0"
   },
   "VarFileInfo": {
     "Translation": {

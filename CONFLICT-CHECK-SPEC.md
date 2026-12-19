@@ -1,8 +1,11 @@
 # Feature spec: startup conflict check
 
 Source: Sam Sabin's suggestion, relayed by Vaughn 2026-12-19.
-Status: spec only, not built. Version target: Vaughn's call (own small
-update, or ride with the v2.6.0 Setup Wizard).
+Status: BUILT in v2.6.0 (2026-12-19), released on its own
+(Vaughn's call, 2026-12-19) rather than riding with the Setup
+Wizard; the wizard moves to v2.7.0. Implementation:
+conflicts.go (table, matching, gate flow), conflicts_windows.go
+(scan, prompts, closing), conflicts_other.go, conflicts_test.go.
 
 ## Problem
 On a PC that already runs other control software, PTZ Deck Lite starts and

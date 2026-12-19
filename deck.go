@@ -143,7 +143,13 @@ func (d *deckT) connect(onKey func(key int, phase string)) {
 	}
 	tr, err := hidOpenFn(chosen.Path)
 	if err != nil {
-		fmt.Printf("[deck] Could not open Stream Deck (is the Elgato software running? close it). Simulation mode. %v\n", err)
+		// A failed open is a conflict signal too (spec point 2):
+		// something may be holding the deck that the startup
+		// check did not catch — an app outside the known list,
+		// or one started after the check. Say so plainly AND log
+		// it (logf, not just stdout): the GUI build has no
+		// console, so a Printf here would be invisible.
+		logf("[deck] Could not open the Stream Deck — another app may be holding it (for example the Elgato software, an app the startup check does not know, or one started after the check). Simulation mode. %v", err)
 		return
 	}
 	d.transport = tr

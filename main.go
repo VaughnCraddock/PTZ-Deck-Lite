@@ -52,6 +52,11 @@
 //	log.go         the in-app activity log the editor page shows live
 //	               (the GUI build has no console, so this is where
 //	               button presses and camera results can be seen)
+//	conflicts.go   the startup conflict check (v2.6.0): before any
+//	               device opens, scan for other control apps that
+//	               would fight this one for the equipment
+//	conflicts_windows.go  the Windows scan / prompts / app closing
+//	conflicts_other.go    non-Windows stub (no scan, no findings)
 //
 // Build (from this folder):
 //
@@ -75,7 +80,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "2.5.0"
+const appVersion = "2.6.0"
 
 func openBrowser(url string) {
 	var cmd *exec.Cmd
@@ -134,6 +139,16 @@ func main() {
 	}
 	settings = loadSettings()
 	logf("[app] PTZ Deck Lite v%s started — editor at http://localhost:%d", appVersion, settings.Port)
+	// v2.6.0: the startup conflict check (conflicts.go,
+	// CONFLICT-CHECK-SPEC.md) runs HERE — after the single
+	// instance is settled and settings are loaded, but before
+	// ANY device is opened (deck, camera, ATEM, serial ports,
+	// the number-pad hook). If another control app holds the
+	// equipment and the user chooses to exit, this copy stops
+	// here and nothing was ever grabbed.
+	if !runConflictGate(prodConflictDeps()) {
+		return
+	}
 	// The instance file (port + this run's random token) is what
 	// lets a later second copy ask THIS copy to stop — loopback
 	// only, token required (see POST /api/internal/quit).

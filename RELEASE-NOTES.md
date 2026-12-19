@@ -4,6 +4,41 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v2.6.0 — 2026-12-19
+
+- **New: the startup conflict check.** If other control software
+  is already running when PTZ Deck Lite starts — the Elgato
+  Stream Deck software, Bitfocus Companion, VSDinside/Mirabox
+  deck software, Loupedeck, or ATEM Software Control — those
+  apps and PTZ Deck Lite would fight over the same deck,
+  cameras and switcher, and control would misbehave with no
+  explanation. PTZ Deck Lite now checks BEFORE it opens any
+  device and, if it finds a fight, says so up front: the dialog
+  names each app and what it controls, and offers three
+  choices — close the apps for me (a polite close first; a
+  force close only if an app will not exit, and only after you
+  click), close them myself (then a re-check), or exit PTZ Deck
+  Lite. Apps that may only interfere — OBS Studio, Zoom, Teams,
+  a vendor camera-control app — get a warning instead: start
+  anyway or exit, your choice, and they are never closed for
+  you. Every detection and every choice is written to the
+  activity log; if you exit over a conflict, the record is
+  also saved to a file (conflict-log.txt, in the settings
+  folder) so it survives the app closing.
+- The check is a snapshot at startup. It does not watch for
+  apps started later — that may come in a future version. If
+  the deck still cannot be opened after a clean check, the log
+  now says plainly that another app may be holding it.
+- If the check itself cannot run at the first look (a Windows
+  hiccup reading the process list), startup continues anyway
+  and the log says so — the check must never be the reason the
+  app will not start. But once a real conflict has been found
+  and you have acted on it, a re-check that cannot run stops
+  the start instead: devices are never opened on an unverified
+  state.
+- Roadmap note: this feature took the v2.6.0 slot that was
+  planned for the Setup Wizard. The wizard moves to v2.7.0.
+
 ## v2.5.0 — 2026-12-13
 
 - **New: Number Pad Mode.** If your keyboard has a number pad,
