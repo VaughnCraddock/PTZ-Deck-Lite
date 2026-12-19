@@ -131,6 +131,7 @@
   <label>COM port <select id="sdPort"></select> <button id="sdRefresh" type="button">Refresh ports</button>
     or type one <input id="sdPortCustom" size="8" placeholder="COM3"></label>
   <label>Baud <input id="sdBaud" type="number" size="7"></label>
+  <label><input id="sdSpeedArg" type="checkbox"> Stand firmware accepts a speed number (sends e.g. <b>FWD 120</b>) — only for the older speed sketch; leave off for the plain FWD/REV/STOP sketch, where a dial controls stand speed by pulsing instead</label>
   <p class="note">For an Arduino-style controller on a USB COM port (e.g. the mic stand: COM3, 9600 baud,
   commands <b>FWD</b> = raise, <b>REV</b> = lower, <b>STOP</b> = stop). Give a button the action
   <b>“Serial device: send command”</b> below — payload on press, release payload on release (hold-to-move).
@@ -159,6 +160,100 @@
   <p class="note">Two ways to reach a Blackmagic ATEM (Mini / Mini Pro / Extreme). <b>Ethernet (recommended):</b> plug an Ethernet cable from the ATEM into the hall switch — the USB cable can stay plugged in for the webcam feed at the same time. Give the ATEM a fixed address if you can (set once in Blackmagic's Switcher Utility over USB, or reserve its address on the router); if its address ever changes, the scanner below can find it again. <b>USB (experimental):</b> for an ATEM plugged into this PC by its USB-C cable and not on the network. USB needs a one-time driver change on this PC — the ATEM's control interface must be pointed at the WinUSB driver with the free Zadig tool — and after that change ATEM Software Control can no longer use that interface (until the driver is changed back), and it must be closed while PTZ Deck Lite is using USB. The IP and Port fields do not apply to USB. Once this is on, give any button below an <b>“Switcher (ATEM)”</b> action — one button takes Camera (input 1) to air, another takes Media (input 2), mixed freely with the camera buttons, and the button lights red while its input is live. The ATEM itself can stay hidden in the rack.</p>
 </fieldset>
 
+<fieldset id="dialPanel">
+  <legend>Stream Deck + dials (optional)</legend>
+  <label>Dial 1
+    <select id="dialFn0">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Dial 2
+    <select id="dialFn1">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Dial 3
+    <select id="dialFn2">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Dial 4
+    <select id="dialFn3">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Strip tap
+    <select id="stripTap">
+      <option value="unused">Not set — tap does nothing</option>
+      <option value="press-dial">Act like pressing the dial under the tap</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+    </select>
+  </label>
+  <label>Strip long press
+    <select id="stripLongPress">
+      <option value="unused">Not set — long press does nothing</option>
+      <option value="press-dial">Act like pressing the dial under the press</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+    </select>
+  </label>
+  <label>Strip swipe left
+    <select id="stripSwipeLeft">
+      <option value="unused">Not set — swipe does nothing</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+      <option value="fine-all">Switch fine mode on/off for all dials</option>
+    </select>
+  </label>
+  <label>Strip swipe right
+    <select id="stripSwipeRight">
+      <option value="unused">Not set — swipe does nothing</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+      <option value="fine-all">Switch fine mode on/off for all dials</option>
+    </select>
+  </label>
+  <p class="note">Only a <b>Stream Deck +</b> has dials; on every other deck this panel does nothing.
+  Every dial starts <b>Not set</b> and does nothing until you choose what it controls here — your choices
+  are saved with the rest of the settings. Turning a dial moves the camera (or raises/lowers the podium
+  stand) for as long as you keep turning, faster when you turn faster; the camera stops by itself a moment
+  after you stop turning. Pressing a dial stops it at once and switches that dial between normal and
+  <b>fine</b> (slow, precise) movement. The strip above the dials is also a touch screen: taps, long
+  presses and swipes on it do whatever you choose for them above — and nothing at all until you choose.
+  The strip shows each dial's job — or “Not set” — above it.</p>
+</fieldset>
+
+<fieldset id="numPadPanel">
+  <legend>Number pad (optional)</legend>
+  <label><input id="npEnabled" type="checkbox"> Number Pad Mode — use the number pad as a control surface</label>
+  <span id="npState" class="note"></span>
+  <p>
+    <button id="npAssistantBtn" type="button">Show/hide on-screen number pad</button>
+  </p>
+  <div id="npGrid"></div>
+  <p class="note">Only a <b>full-size keyboard</b> has a number pad. With Number Pad Mode on, a pad key you have
+  assigned here fires its action when pressed — and its normal keystroke (a digit, or a navigation key when
+  NumLock is off) does <b>not</b> reach the program you are using. A pad key left <b>Not set</b> is never touched:
+  it behaves exactly as it normally would. Every key starts Not set and does nothing until you assign it.
+  Click a pad key below to edit it in the button editor further down — the same editor as the deck buttons
+  (label, symbol, colours, picture, action, Test). The small on-screen number pad window stays on top of other
+  windows and shows each key's picture and label; it never takes the keyboard focus. The pad's own Num Lock key
+  can be assigned too — if you assign it, it fires its action instead of toggling NumLock.</p>
+</fieldset>
+
 <fieldset id="scanPanel">
   <legend>Find cameras on the network</legend>
   <label>Subnet to scan
@@ -178,6 +273,13 @@
   <label><input id="netAccess" type="checkbox"> Allow other devices on this network to open PTZ Deck Lite</label>
   <span id="netAccessState" class="note"></span>
   <p class="note">ON: phones and tablets on the same network can open the dashboard and buttons-only views at this PC's address (shown on the Dashboard). OFF: the pages answer on this PC only. Flipping this restarts just the web server — the Stream Deck keeps working. If you are viewing this page from another device and turn access OFF, this page will stop loading until you turn it back on at the PC.</p>
+</fieldset>
+
+<fieldset>
+  <legend>Start on login</legend>
+  <label><input id="startOnLogin" type="checkbox"> Start PTZ Deck Lite when I sign in to Windows (starts minimized in the tray)</label>
+  <span id="startOnLoginState" class="note"></span>
+  <p class="note">ON: Windows starts the app by itself when you sign in — it lives in the tray by the clock and does not open the editor in your browser. OFF (the standard setting): the app only runs when you start it yourself. This is off unless you choose it here.</p>
 </fieldset>
 
 <fieldset>
@@ -318,9 +420,11 @@
 
 <fieldset>
   <legend>Backup</legend>
-  <button id="exportBtn">Download settings.json</button>
-  <label>Restore <input id="importFile" type="file" accept=".json"></label>
-  <p class="note">Copy the whole PTZ Deck Lite folder to another PC, change only the camera IP, and it runs there. Settings are saved in settings.json next to server.js.</p>
+  <button id="exportBtn">Export backup</button>
+  <label>Import backup <input id="importFile" type="file" accept=".json"></label>
+  <p class="note">Settings file: <span id="settingsPathText">…</span></p>
+  <p><button id="openSettingsFolder" type="button">Open settings folder</button></p>
+  <p class="note">Settings live in your user AppData folder (the path shown above), not next to the app. To move your layout to another PC, use Export backup here and Import backup there — no manual file copying needed.</p>
 </fieldset>
 
 <fieldset>

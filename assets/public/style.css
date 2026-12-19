@@ -23,6 +23,11 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 #statusCards fieldset { display: inline-block; vertical-align: top; min-width: 260px; max-width: 460px; }
 #settingsFooter { margin-top: 28px; color: #555; font-size: 12px; border-top: 1px solid #ccc; padding-top: 8px; }
 
+/* v2.5.0 Number Pad Mode: the Settings-view pad grid, shaped like
+   the physical pad (4 columns x 5 rows; Add / Enter / 0 span). */
+#npGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0; max-width: 430px; }
+.npcell { min-height: 74px; }
+
 /* v2.1.0 ATEM tally frames on the live web grids: red = this input
    is on air, green = in preview. Matches the frames painted onto
    the physical deck keys by the server. */

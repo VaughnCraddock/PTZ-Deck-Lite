@@ -39,6 +39,72 @@ function getButton(key) {
   return b;
 }
 
+// ---- Number Pad Mode (v2.5.0) ----
+// The button editor below is SHARED: it edits either the selected
+// deck button (editKind 'deck') or the selected number-pad key
+// (editKind 'numpad'). NP_KEYS mirrors the Go padKeys table —
+// physical grid order, with the same row/column spans.
+let editKind = 'deck', padSelected = 0;
+const NP_KEYS = [
+  { name: 'NumLock', short: 'Num Lock', row: 0, col: 0, rowSpan: 1, colSpan: 1 },
+  { name: 'Divide', short: '/', row: 0, col: 1, rowSpan: 1, colSpan: 1 },
+  { name: 'Multiply', short: '*', row: 0, col: 2, rowSpan: 1, colSpan: 1 },
+  { name: 'Subtract', short: '−', row: 0, col: 3, rowSpan: 1, colSpan: 1 },
+  { name: 'Num7', short: '7', row: 1, col: 0, rowSpan: 1, colSpan: 1 },
+  { name: 'Num8', short: '8', row: 1, col: 1, rowSpan: 1, colSpan: 1 },
+  { name: 'Num9', short: '9', row: 1, col: 2, rowSpan: 1, colSpan: 1 },
+  { name: 'Add', short: '+', row: 1, col: 3, rowSpan: 2, colSpan: 1 },
+  { name: 'Num4', short: '4', row: 2, col: 0, rowSpan: 1, colSpan: 1 },
+  { name: 'Num5', short: '5', row: 2, col: 1, rowSpan: 1, colSpan: 1 },
+  { name: 'Num6', short: '6', row: 2, col: 2, rowSpan: 1, colSpan: 1 },
+  { name: 'Num1', short: '1', row: 3, col: 0, rowSpan: 1, colSpan: 1 },
+  { name: 'Num2', short: '2', row: 3, col: 1, rowSpan: 1, colSpan: 1 },
+  { name: 'Num3', short: '3', row: 3, col: 2, rowSpan: 1, colSpan: 1 },
+  { name: 'Enter', short: 'Enter', row: 3, col: 3, rowSpan: 2, colSpan: 1 },
+  { name: 'Num0', short: '0', row: 4, col: 0, rowSpan: 1, colSpan: 2 },
+  { name: 'Decimal', short: '.', row: 4, col: 2, rowSpan: 1, colSpan: 1 },
+];
+function getPadButton(i) {
+  if (!settings.numPad) settings.numPad = { enabled: false, keys: [] };
+  if (!Array.isArray(settings.numPad.keys)) settings.numPad.keys = [];
+  while (settings.numPad.keys.length < NP_KEYS.length) settings.numPad.keys.push(null);
+  let b = settings.numPad.keys[i];
+  if (!b) { b = { key: i, label: '', symbol: '', color: '#111111', textColor: '#ffffff', image: '', action: { type: 'none' } }; settings.numPad.keys[i] = b; }
+  if (!b.action) b.action = { type: 'none' };
+  return b;
+}
+function padAssigned(i) {
+  const keys = (settings && settings.numPad && settings.numPad.keys) || [];
+  const b = keys[i];
+  return !!(b && b.action && b.action.type && b.action.type !== 'none');
+}
+function currentButton() { return editKind === 'numpad' ? getPadButton(padSelected) : getButton(selected); }
+function renderNumPadGrid() {
+  const grid = $('npGrid');
+  if (!grid || !settings) return;
+  grid.innerHTML = '';
+  NP_KEYS.forEach((k, i) => {
+    const b = padAssigned(i) ? getPadButton(i) : null;
+    const cell = document.createElement('div');
+    cell.className = 'cell npcell' + (editKind === 'numpad' && padSelected === i ? ' selected' : '');
+    cell.style.gridRow = `${k.row + 1} / span ${k.rowSpan}`;
+    cell.style.gridColumn = `${k.col + 1} / span ${k.colSpan}`;
+    cell.innerHTML = b
+      ? `<img src="/api/numpad-preview/${i}?v=${previewVer}" alt=""><div>${esc(k.name)}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}</div>`
+      : `<div style="font-size:20px;margin-top:10px">${esc(k.short)}</div><div>${esc(k.name)}</div><div>Not set</div>`;
+    cell.onclick = () => { editKind = 'numpad'; padSelected = i; renderNumPadGrid(); renderGrid(); renderEditor(); };
+    grid.appendChild(cell);
+  });
+}
+function updateNumPadState() {
+  const el = $('npState');
+  if (!el) return;
+  const np = (status && status.numPad) || {};
+  if (!np.enabled) { el.textContent = 'Currently OFF — the keyboard is untouched.'; return; }
+  if (np.active) { el.textContent = 'Currently ON — pad keys with assignments are captured.'; return; }
+  el.textContent = 'ON in settings but capture is NOT running' + (np.error ? ': ' + np.error : '') + ' — try turning it off and on again.';
+}
+
 async function api(path, body) {
   const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
   const res = await fetch(path, opt);
@@ -55,20 +121,20 @@ function renderGrid() {
     const cell = document.createElement('div');
     cell.className = 'cell' + (k === selected ? ' selected' : '') + (status.lastPressed === k ? ' active' : '');
     cell.innerHTML = `<img src="/api/preview/${k}?v=${previewVer}" alt=""><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}${b.action.type.startsWith('preset') ? ' ' + (b.action.preset ?? '') : ''}${(b.action.type === 'atem-program' || b.action.type === 'atem-preview') ? ' ' + (b.action.atemInput ?? 1) : ''}${b.action.type === 'position-recall' ? ' (' + (b.action.posPan ?? 0) + ',' + (b.action.posTilt ?? 0) + ',' + (b.action.posZoom ?? 0) + ')' : ''}</div>`;
-    cell.onclick = () => { selected = k; renderGrid(); renderEditor(); };
+    cell.onclick = () => { selected = k; editKind = 'deck'; renderGrid(); renderNumPadGrid(); renderEditor(); };
     grid.appendChild(cell);
   }
 }
 
 function renderEditor() {
-  const b = getButton(selected);
-  $('edKey').textContent = '#' + (selected + 1);
+  const b = currentButton();
+  $('edKey').textContent = editKind === 'numpad' ? ('Number pad — ' + NP_KEYS[padSelected].name) : ('#' + (selected + 1));
   $('bLabel').value = b.label || '';
   $('bSymbol').value = b.symbol || '';
   $('bColor').value = b.color || '#111111';
   $('bTextColor').value = b.textColor || '#ffffff';
   $('imageName').textContent = b.image ? ('Current picture: ' + b.image) : 'No picture — solid color is used';
-  $('bPreview').src = `/api/preview/${selected}?v=${previewVer}`;
+  $('bPreview').src = editKind === 'numpad' ? `/api/numpad-preview/${padSelected}?v=${previewVer}` : `/api/preview/${selected}?v=${previewVer}`;
   $('bActionType').value = b.action.type || 'none';
   $('bPreset').value = b.action.preset ?? 1;
   $('bAtemInput').value = b.action.atemInput ?? 1;
@@ -138,7 +204,7 @@ function updateActionRows() {
 }
 
 function applyEditor(saveNow) {
-  const b = getButton(selected);
+  const b = currentButton();
   b.label = $('bLabel').value; b.symbol = $('bSymbol').value;
   b.color = $('bColor').value; b.textColor = $('bTextColor').value;
   b.action = { type: $('bActionType').value, preset: parseInt($('bPreset').value || '1', 10), panSpeed: parseInt($('bPanSpeed').value || '10', 10), tiltSpeed: parseInt($('bPanSpeed').value || '10', 10), speed: parseInt($('bSpeed').value || '5', 10),
@@ -294,12 +360,62 @@ function collectSerialDevice() {
   d.name = $('sdName').value;
   d.comPort = $('sdPortCustom').value.trim() || $('sdPort').value || d.comPort || 'COM3';
   d.baud = parseInt($('sdBaud').value || '9600', 10);
+  d.speedArg = $('sdSpeedArg').checked;
   return d;
+}
+
+// ---- Stream Deck + dial assignments (v2.3.0) ----
+// Every dial starts "unused" (Not set) and stays that way until the
+// user picks a function here; the choices ride the normal settings
+// save and persist in settings.json.
+function collectDials() {
+  const out = [];
+  for (let i = 0; i < 4; i++) {
+    const sel = $('dialFn' + i);
+    out.push({ index: i, function: sel ? sel.value : 'unused' });
+  }
+  return out;
+}
+function applyDialsToForm() {
+  const dials = settings.dials || [];
+  for (let i = 0; i < 4; i++) {
+    const sel = $('dialFn' + i);
+    if (!sel) continue;
+    const d = dials.find(x => x.index === i) || dials[i];
+    sel.value = (d && d.function) || 'unused';
+    if (![...sel.options].some(o => o.value === sel.value)) sel.value = 'unused';
+  }
+  applyStripToForm();
+}
+
+// Strip gesture assignments ride the same save; like the dials,
+// every gesture starts "unused" until the user picks an action.
+function collectStrip() {
+  const g = (id) => { const el = $(id); return el ? el.value : 'unused'; };
+  return {
+    tap: g('stripTap'),
+    longPress: g('stripLongPress'),
+    swipeLeft: g('stripSwipeLeft'),
+    swipeRight: g('stripSwipeRight'),
+  };
+}
+function applyStripToForm() {
+  const s = settings.strip || {};
+  const set = (id, v) => {
+    const el = $(id); if (!el) return;
+    el.value = v || 'unused';
+    if (![...el.options].some(o => o.value === el.value)) el.value = 'unused';
+  };
+  set('stripTap', s.tap);
+  set('stripLongPress', s.longPress);
+  set('stripSwipeLeft', s.swipeLeft);
+  set('stripSwipeRight', s.swipeRight);
 }
 function applySerialDeviceToForm() {
   const d = settings.serialDevice || { name: 'Mic Stand (Arduino)', comPort: 'COM3', baud: 9600 };
   $('sdName').value = d.name || '';
   $('sdBaud').value = d.baud || 9600;
+  $('sdSpeedArg').checked = !!d.speedArg;
   $('sdPortCustom').value = '';
   const sel = $('sdPort');
   if (![...sel.options].some(o => o.value === d.comPort)) {
@@ -320,12 +436,29 @@ async function loadEditorSettings() {
   if (!data || !data.settings) return false;
   settings = data.settings;
   editorSettingsLoaded = true;
+  // v2.4.0: show where the settings file lives (Backup box).
+  if (data.settingsPath) { const el = $('settingsPathText'); if (el) el.textContent = data.settingsPath; }
   const sel = $('deckModel'); if (sel) sel.value = settings.deckModel;
+  // v2.4.0: the start-on-login checkbox is initialised from this
+  // editor-settings load (absent field = off).
+  const sol = $('startOnLogin');
+  if (sol) {
+    sol.checked = settings.startOnLogin === true;
+    const st = $('startOnLoginState');
+    if (st) st.textContent = sol.checked ? 'Currently ON — starts minimized in the tray.' : 'Currently OFF.';
+  }
   $('brightness').value = settings.brightness ?? 80; $('brightnessVal').textContent = (settings.brightness ?? 80) + '%';
   const sp = $('startupPreset'); if (sp && sp.options.length) sp.value = String(settings.startupPreset ?? 1);
   applyCameraToForm();
   applySerialDeviceToForm();
   applySwitcherToForm();
+  applyDialsToForm();
+  // v2.5.0: the Number Pad Mode checkbox + pad grid initialise
+  // from this same full-settings load.
+  const np = $('npEnabled');
+  if (np) np.checked = !!(settings.numPad && settings.numPad.enabled);
+  renderNumPadGrid();
+  updateNumPadState();
   return true;
 }
 
@@ -341,13 +474,15 @@ async function saveAll() {
   settings.camera = collectCamera();
   settings.serialDevice = collectSerialDevice();
   settings.switcher = collectSwitcher();
+  settings.dials = collectDials();
+  settings.strip = collectStrip();
   settings.deckModel = $('deckModel').value;
   settings.brightness = parseInt($('brightness').value, 10);
   settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
   const r = await api('/api/settings', settings);
   previewVer++;
   $('status').textContent = r.ok ? 'Saved ✔ — deck repainted.' : ('Save failed: ' + r.error);
-  renderGrid(); renderEditor(); renderLiveGrids();
+  renderGrid(); renderNumPadGrid(); renderEditor(); renderLiveGrids();
 }
 
 async function loadWinLists() {
@@ -484,6 +619,7 @@ async function refreshStatus() {
   const deckTxt = status.deck.connected ? `Stream Deck connected: ${status.deck.model || 'device'} (${status.deck.keyCount || '?'} keys)` : 'No Stream Deck found — running in SIMULATION mode (buttons on this page still fire the camera via Test).';
   $('status').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''} ${status.message || ''}`;
   if (status.cameraType === ($('camType') ? $('camType').value : '')) renderCamPanel();
+  updateNumPadState();
   renderDash();
 }
 
@@ -519,7 +655,7 @@ async function init() {
     const btn = document.createElement('button');
     btn.textContent = q.label;
     btn.onclick = () => {
-      const b = getButton(selected);
+      const b = currentButton();
       let action = JSON.parse(JSON.stringify(q.action));
       if (action.type === 'preset-recall' && !actionAllowed('preset-recall') && actionAllowed('position-recall')) {
         action = { type: 'position-recall', posPan: 0, posTilt: 0, posZoom: 0 };
@@ -548,12 +684,20 @@ $('applyBtn').onclick = async () => { await applyEditor(true); $('edMsg').textCo
 $('saveTop').onclick = saveAll;
 $('repaint').onclick = async () => { await api('/api/repaint', {}); $('status').textContent = 'Deck repainted.'; };
 $('clearBtn').onclick = async () => {
-  const b = getButton(selected);
+  const b = currentButton();
   Object.assign(b, { label: '', symbol: '', color: '#111111', textColor: '#ffffff', image: '', action: { type: 'none' } });
   await saveAll();
 };
 $('testBtn').onclick = async () => {
   await applyEditor(true);
+  if (editKind === 'numpad') {
+    const r = await api('/api/numpad-test', { index: padSelected });
+    // momentary controls also need the UP (stop) half
+    await api('/api/numpad-test', { index: padSelected, phase: 'up' });
+    $('edMsg').textContent = r.camera && r.camera.ok ? 'Sent to camera ✔' : ('Camera result: ' + JSON.stringify(r.camera || r));
+    refreshStatus();
+    return;
+  }
   const r = await api('/api/test-button', { key: selected });
   // momentary controls also need the UP (stop) half
   await api('/api/test-button', { key: selected, phase: 'up' });
@@ -619,13 +763,15 @@ $('bImageFile').onchange = async (e) => {
   reader.onload = async () => {
     const data = String(reader.result).split(',')[1];
     const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
-    const r = await api('/api/upload', { key: selected, ext, data });
-    if (r.ok) { getButton(selected).image = r.filename; await saveAll(); }
+    const r = editKind === 'numpad'
+      ? await api('/api/numpad-upload', { index: padSelected, ext, data })
+      : await api('/api/upload', { key: selected, ext, data });
+    if (r.ok) { currentButton().image = r.filename; await saveAll(); }
     else $('edMsg').textContent = 'Upload failed: ' + r.error;
   };
   reader.readAsDataURL(file);
 };
-$('removeImage').onclick = async () => { getButton(selected).image = ''; await saveAll(); };
+$('removeImage').onclick = async () => { currentButton().image = ''; await saveAll(); };
 $('exportBtn').onclick = async () => {
   // Export is POST-only now (so the cross-site request guard covers
   // it); fetch the backup and hand it to the browser as a download.
@@ -644,11 +790,23 @@ $('exportBtn').onclick = async () => {
 };
 $('importFile').onchange = async (e) => {
   const file = e.target.files[0]; if (!file) return;
+  // v2.4.0: send the file's RAW text to the dedicated import
+  // endpoint, which validates it as a PTZ Deck Lite backup before
+  // anything changes (the old flow posted parsed JSON at the
+  // generic settings-save endpoint, which accepted any object).
   const text = await file.text();
   try {
-    const r = await api('/api/settings', JSON.parse(text));
-    if (r.ok) location.reload(); else alert('Import failed: ' + r.error);
-  } catch (err) { alert('That file is not valid settings JSON'); }
+    const res = await fetch('/api/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text });
+    const r = await res.json().catch(() => null);
+    if (res.ok && r && r.ok) location.reload();
+    else alert('Import failed: ' + ((r && r.error) || ('the server answered ' + res.status)));
+  } catch (err) { alert('Import failed: ' + err.message); }
+};
+$('openSettingsFolder').onclick = async () => {
+  try {
+    const r = await api('/api/open-settings-folder', {});
+    if (r && !r.ok) alert('Could not open the settings folder: ' + (r.error || 'unknown error'));
+  } catch (err) { alert('Could not open the settings folder: ' + err.message); }
 };
 
 async function refreshLog() {
@@ -696,7 +854,7 @@ async function showView(name) {
     // from the editor-only endpoint before rendering the editor, so
     // the form shows the stored values and saves build on them.
     try { await loadEditorSettings(); } catch (e) { /* keep the redacted copy; saveAll refuses to save from it */ }
-    renderGrid(); renderEditor();
+    renderGrid(); renderNumPadGrid(); renderEditor();
   }
 }
 document.querySelectorAll('#viewNav .viewbtn').forEach(b => { b.onclick = () => showView(b.dataset.view); });
@@ -971,6 +1129,51 @@ async function wireNetAccess() {
   };
 }
 
+// ---- start on login toggle (Settings view, v2.4.0) ----
+// The checkbox is initialised from the editor-settings load (see
+// loadEditorSettings); this wires the change. The server applies
+// the Windows startup entry FIRST and only then saves the setting,
+// so a failure comes back as an error: the checkbox is put back to
+// where it was and the message is shown right here, in plain sight.
+async function wireStartOnLogin() {
+  const cb = $('startOnLogin');
+  if (!cb) return;
+  const setText = () => { $('startOnLoginState').textContent = cb.checked ? 'Currently ON — starts minimized in the tray.' : 'Currently OFF.'; };
+  if (settings) { cb.checked = settings.startOnLogin === true; setText(); }
+  cb.onchange = async () => {
+    const prev = !cb.checked;
+    const r = await api('/api/start-on-login', { enabled: cb.checked });
+    if (!r.ok) {
+      cb.checked = prev;
+      $('startOnLoginState').textContent = 'Change failed: ' + (r.error || 'unknown');
+      return;
+    }
+    if (settings) settings.startOnLogin = cb.checked;
+    setText();
+  };
+}
+
+// ---- Number Pad Mode toggle + assistant button (v2.5.0) ----
+// The toggle posts to its own endpoint, which applies it
+// IMMEDIATELY (the hook installs/uninstalls at once — it does not
+// wait for "Save all settings") and answers with the honest
+// capture status, which the state line then shows.
+async function wireNumPad() {
+  const cb = $('npEnabled');
+  if (!cb) return;
+  if (settings && settings.numPad) cb.checked = settings.numPad.enabled === true;
+  updateNumPadState();
+  cb.onchange = async () => {
+    const r = await api('/api/numpad', { enabled: cb.checked });
+    if (settings && settings.numPad) settings.numPad.enabled = cb.checked;
+    if (r && r.numPad) status.numPad = r.numPad;
+    if (r && !r.ok) cb.checked = !cb.checked;
+    updateNumPadState();
+  };
+  const btn = $('npAssistantBtn');
+  if (btn) btn.onclick = async () => { await api('/api/numpad-assistant', {}); };
+}
+
 // v2 boot: once the classic init() has loaded settings, draw the
 // live grids, open the dashboard, and wire the network toggle.
 (async function v2boot() {
@@ -979,5 +1182,7 @@ async function wireNetAccess() {
   const fv = $('footVersion'); if (fv && status.version) fv.textContent = 'Version ' + status.version;
   renderLiveGrids();
   wireNetAccess();
+  wireStartOnLogin();
+  wireNumPad();
   showView('dashboard');
 })();

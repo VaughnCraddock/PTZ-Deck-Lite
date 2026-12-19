@@ -1,10 +1,14 @@
 # PTZ Deck Lite — Go Edition
 
 A single-binary port of PTZ Deck Lite (the Node.js app in `~/workspace/ptz-deck-lite`).
-Built 2026-10-22 at Vaughn's direction, to his **2-file rule**: the deliverable is
-exactly `PTZ-Deck-Lite.exe` + `settings.json`. No Node.js, no npm, no runtime
-folder, no first-run downloads — copy the two files to any Windows 10+ 64-bit PC
-and double-click the exe. It opens the editor in the browser itself.
+Built 2026-10-22 at Vaughn's direction, to his **2-file rule** — and since
+v2.4.0 the deliverable is just **one file**: `PTZ-Deck-Lite.exe`. Settings
+live in the user's AppData folder (`%LOCALAPPDATA%\PTZ Deck Lite\settings.json`),
+so the exe can sit in a read-only install folder (Microsoft Store preparation);
+a `settings.json` beside the exe from an older version is migrated to AppData
+automatically on first run, and the old file is left in place. No Node.js, no
+npm, no runtime folder, no first-run downloads — copy the exe to any Windows
+10+ 64-bit PC and double-click it. It opens the editor in the browser itself.
 
 ## The web page (v2.0.0)
 
@@ -49,6 +53,9 @@ from `rsrc_windows_amd64.syso` (regenerate with goversioninfo from
 | `osc.go` | OBSBOT OSC-over-UDP driver |
 | `uvc.go` | UVC driver (Linux v4l2-ctl / command template) |
 | `scanner.go` | Subnet camera scanner (64 goroutines) |
+| `numpad.go` | Number Pad Mode (v2.5.0): scan-code key table, capture decisions, dispatch — see NUMPAD-DESIGN.md |
+| `numpad_windows.go` | The Windows keyboard hook (WH_KEYBOARD_LL) + on-screen assistant window |
+| `numpad_other.go` | Non-Windows stub — the mode reports itself unavailable |
 | `main_test.go` | Protocol/render/settings test suite (`go test ./...`) |
 
 ## System tray (Windows)
@@ -65,13 +72,17 @@ the icon is how you reach it:
   plugging in a Stream Deck) and shuts the old copy down.
 - **Right-click → Quit** — stops the web server and the deck
   listener and exits completely.
+- **Right-click → Number Pad Mode** (v2.5.0, ticked when on) —
+  turns the keyboard number-pad control surface on or off, the
+  same switch as the Settings view; **Show/hide number pad
+  window** toggles its on-screen assistant. See NUMPAD-DESIGN.md.
 
 ## The one format difference
 
 Settings files are interchangeable with the Node edition, with one addition:
 an uploaded button picture is stored **inside** settings.json as base64
-(`imageData`) instead of in an `images/` folder — that's what makes 2 files
-possible. If a Node-edition `images/` folder sits next to the exe at first
+(`imageData`) instead of in an `images/` folder — that's what keeps the
+deliverable at just the exe. If a Node-edition `images/` folder sits next to the exe at first
 run, its pictures are folded into settings.json automatically, once.
 
 ## Build

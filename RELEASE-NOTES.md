@@ -4,6 +4,147 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v2.5.0 — 2026-12-13
+
+- **New: Number Pad Mode.** If your keyboard has a number pad,
+  those 17 keys can now work as a second control surface — each
+  key can hold the same kind of assignment as a Stream Deck
+  button: a label, a symbol, a colour, a picture, and any action
+  (presets, hold-to-move camera moves, ATEM switching, window
+  actions, the mic stand, and the rest). Turn it on in Settings
+  (the "Number pad" box) or from the tray menu's **Number Pad
+  Mode** checkbox. It is **off unless you turn it on** — while it
+  is off, the app does not touch your keyboard at all.
+- **Nothing is pre-assigned.** Every pad key starts **Not set**
+  and behaves exactly like a normal number-pad key — digit with
+  NumLock on, navigation key with NumLock off — until you choose
+  its action. Only assigned keys are captured: pressing one fires
+  its action and the keystroke does not leak into the program you
+  are using. Hold-to-move works like the deck buttons: hold the
+  key to move, release to stop, and if anything interrupts (mode
+  switched off, app closing) the app sends the stop itself.
+- **A small on-screen number pad** appears while the mode is on:
+  it stays on top of other windows, shows each key's picture and
+  label (or "Not set"), lights up the key you are holding, and
+  never steals the keyboard focus. Show or hide it from the tray
+  menu or the Settings view; it remembers where you put it. The
+  Settings view also shows whether capture is really running —
+  if the keyboard hook could not start, it says so plainly
+  instead of pretending.
+- One honest limit: the pad's own **Num Lock** key can be
+  assigned like any other — but then it fires its action instead
+  of toggling NumLock. Leave it Not set if you still need it as
+  Num Lock.
+- **Fix pass (same day, after review, before this version went
+  out):** a held number-pad key could, in one rare timing case,
+  leave a camera moving after you let go of the key. That is
+  fixed and covered by new tests that replay the exact failure.
+  If the app ever does have to drop a key press, it now shows in
+  the status and the activity log instead of staying silent, and
+  the tray menu now shows "NOT capturing" rather than a plain
+  tick if capture could not start.
+
+## v2.4.0 — 2026-12-13
+
+- **Your settings have a new home: the AppData folder.** Settings
+  used to live in a `settings.json` file next to the app. They now
+  live at `%LOCALAPPDATA%\PTZ Deck Lite\settings.json` (that is
+  `C:\Users\<your name>\AppData\Local\PTZ Deck Lite\settings.json`).
+  This is groundwork for a possible Microsoft Store version, whose
+  install folder is read-only — AppData works for every kind of
+  install, so there is one settings location for everyone. The app
+  itself is now just the single .exe file.
+- **The move happens by itself.** The first time v2.4.0 runs, it
+  finds your old settings file next to the .exe and copies it to
+  the new home — buttons, dials, strip gestures, camera and
+  switcher settings all come across unchanged. The old file is left
+  exactly where it was, untouched, as a backup. If both files exist,
+  the AppData one is the one that counts.
+- **Backup and restore, in the Settings view.** The Backup box now
+  has **Export backup** and **Import backup** buttons. Export
+  downloads a complete backup file; Import takes a backup file and
+  checks it really is a PTZ Deck Lite backup before changing
+  anything — a wrong or damaged file is refused and nothing is
+  changed. That is the way to move your layout to a new PC now: no
+  manual file copying. The Backup box also shows the exact path of
+  your settings file, with an **Open settings folder** button that
+  opens it in Explorer.
+- **Saves are crash-safe.** Settings are now written by writing the
+  new file alongside and swapping it in, so a crash or power cut
+  mid-save can never leave a half-written settings file — you get
+  either the old complete file or the new complete one.
+- **Start on login — your choice, off unless you pick it.** A new
+  option in the Settings view, "Start PTZ Deck Lite when I sign in
+  to Windows", starts the app by itself when you sign in — minimized
+  in the tray by the clock, without opening the editor in your
+  browser. It stays off until you turn it on, and your choice is
+  saved with your settings in the AppData folder.
+- **Only one copy runs at a time.** If you open PTZ Deck Lite while
+  it is already running, the new copy asks first — "PTZ Deck Lite is
+  already running. Stop the running copy and start this one
+  instead?" — with Yes, No and Cancel. Yes stops the running copy
+  properly before the new one starts; No and Cancel leave the
+  running copy exactly as it is.
+- **Fix pass (same day, before this version was published).** Four
+  safety fixes found by a review of the new features: importing a
+  backup with an empty ("null") section can no longer wipe the
+  matching part of your live settings — such a backup is refused
+  and nothing changes; if saving fails while you change "Start on
+  login", the Windows startup entry is put back to exactly what it
+  was before, whatever that was; a second copy asking the running
+  copy to stop during its first moments is now told to wait and
+  retries until the request lands, instead of being told "OK" and
+  then ignored; and the small file the app leaves in its settings
+  folder to coordinate the one-copy-at-a-time check is now readable
+  only by your own Windows account. A second review round then
+  hardened the backup check further: the same empty-section trick
+  spelled with different capital letters (for example "Buttons"
+  instead of "buttons") is now refused too, a backup whose button
+  list contains an empty entry is refused instead of crashing the
+  import, and a settings file damaged in that same way now loads
+  safely (the empty entries are dropped) instead of crashing the
+  app at startup.
+- Everything else behaves exactly as in v2.3.0: same buttons,
+  dials, strip, switcher control and file format.
+
+## v2.3.0 — 2026-12-13
+
+- **The Stream Deck + dials now work.** On a Stream Deck +, each of
+  the four dials can control camera pan, camera tilt, zoom, or the
+  podium/mic stand — turning moves for as long as you keep turning,
+  and faster turning means faster movement. A moment after you stop
+  turning, the camera (or stand) stops by itself; the app also stops
+  everything on shutdown, on unplugging the deck, and when the
+  camera or settings change, so nothing is ever left moving.
+  Pressing a dial stops it at once and switches that dial between
+  normal and fine (slow, precise) movement.
+- **Nothing is assigned until you assign it.** Every dial starts as
+  "Not set" and does nothing — there are no factory guesses. You
+  choose each dial's job in the Settings view; your choices are
+  saved in settings.json and are still there after a restart. The
+  strip above the dials shows each dial's job (or "Not set"), and
+  updates when assignments or the camera change.
+- **The touch strip is a control too.** Taps, long presses and
+  swipes on the strip above the dials can each be set — again, only
+  if you choose — to act like pressing the dial underneath, to stop
+  everything, or (for swipes) to switch fine mode on all dials.
+  Unassigned gestures do nothing.
+- **Podium stand speed follows your hand.** With the standard
+  FWD/REV/STOP stand sketch, a dial raises and lowers the stand by
+  pulsing the motor, so a slow turn creeps and a fast turn runs. If
+  your stand uses the older sketch that accepts a speed number,
+  tick the new "speed number" box by the serial-device settings and
+  the app sends the speed directly.
+- Works with the VISCA cameras (serial and over IP) and PTZOptics
+  HTTP cameras, and through the same path for ONVIF and OBSBOT
+  cameras. Other Stream Deck models behave exactly as before, and
+  existing settings files load unchanged — the dial section simply
+  arrives empty until you fill it in.
+- One honest caution: this build was verified with the full test
+  suite, but no Stream Deck + was available in the lab — the first
+  run on a real Plus is its hardware test, like the hall tests for
+  earlier versions.
+
 ## v2.2.0 — 2026-12-05
 
 - **Licensed under AGPLv3.** PTZ Deck Lite is now officially free

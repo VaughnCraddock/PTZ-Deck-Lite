@@ -1,9 +1,13 @@
 // settings.go — the settings.json file: shape, defaults, migration.
-// Everything the app remembers lives in ONE JSON file next to the .exe.
-// The format is byte-compatible with the Node edition (a settings file can
-// move between editions), with ONE addition: a button's uploaded picture is
-// stored inside the file as base64 text (ImageData) instead of in an
-// images/ folder — that's what keeps the Go edition at exactly 2 files.
+// Everything the app remembers lives in ONE JSON file in the user's
+// AppData folder (v2.4.0 — see SETTINGS-APPDATA-DESIGN.md); before
+// v2.4.0 it sat next to the .exe, and a file found there is migrated
+// to AppData automatically on first run (the old file is left in
+// place, untouched). The format is byte-compatible with the Node
+// edition (a settings file can move between editions), with ONE
+// addition: a button's uploaded picture is stored inside the file as
+// base64 text (ImageData) instead of in an images/ folder — that's
+// what keeps the deliverable at just the exe.
 //
 // Go idea on display: struct tags (`json:"..."`) tell the JSON encoder the
 // exact key names, and pointer fields (*int) let us tell "not set" apart
@@ -20,7 +24,7 @@ import (
 // Settings mirrors the Node edition's settings.json exactly, so a settings
 // file moves between editions unchanged. One Go-edition addition:
 // Button.ImageData holds an uploaded picture INSIDE the file (base64), so
-// the Go edition needs no images folder — just the exe + settings.json.
+// the Go edition needs no images folder — just the exe.
 
 type Action struct {
 	Type       string `json:"type"`
@@ -195,6 +199,235 @@ type SerialDevice struct {
 	Name    string `json:"name"`
 	ComPort string `json:"comPort"`
 	Baud    int    `json:"baud"`
+	// SpeedArg (v2.3.0): the podium stand firmware variant that
+	// accepts a speed argument ("FWD 120"). False (the default, and
+	// what every pre-v2.3.0 file means) is the plain FWD/REV/STOP
+	// sketch, for which dial control emulates speed by pulse/duty
+	// cycle instead — see DIALS-DESIGN.md section 4.
+	SpeedArg bool `json:"speedArg,omitempty"`
+}
+
+// DialConfig is one Stream Deck + dial assignment (v2.3.0).
+// Function is one of "pan", "tilt", "zoom", "podium", "unused".
+//
+// NO DEFAULT ASSIGNMENTS (Vaughn, 2026-12-13): every dial starts
+// "unused" and does nothing until the user picks a function in the
+// editor. migrateDials therefore pads a missing/short section with
+// "unused" — never with a guessed function.
+type DialConfig struct {
+	Index    int    `json:"index"`
+	Function string `json:"function"`
+}
+
+const (
+	DialUnused = "unused"
+	DialPan    = "pan"
+	DialTilt   = "tilt"
+	DialZoom   = "zoom"
+	DialPodium = "podium"
+	dialCount  = 4 // Stream Deck + has exactly 4 encoders
+)
+
+func validDialFunction(f string) bool {
+	switch f {
+	case DialPan, DialTilt, DialZoom, DialPodium, DialUnused:
+		return true
+	}
+	return false
+}
+
+// unassignedDials is the dial section every fresh or pre-v2.3.0
+// settings file gets: all four dials unassigned.
+func unassignedDials() []DialConfig {
+	out := make([]DialConfig, dialCount)
+	for i := range out {
+		out[i] = DialConfig{Index: i, Function: DialUnused}
+	}
+	return out
+}
+
+// migrateDials normalises a loaded dial section: exactly dialCount
+// entries, position i carrying index i, unknown functions coerced
+// to "unused". A user's saved assignments pass through unchanged.
+func migrateDials(in []DialConfig) []DialConfig {
+	out := unassignedDials()
+	for i := 0; i < dialCount && i < len(in); i++ {
+		if validDialFunction(in[i].Function) {
+			out[i].Function = in[i].Function
+		}
+	}
+	return out
+}
+
+// Strip gesture actions (v2.3.0). The same no-defaults rule as the
+// dials applies (Vaughn, 2026-12-13): every gesture starts
+// "unused" and does nothing until the user assigns it in the
+// editor. The choosable list is deliberately small and limited to
+// what the strip reports genuinely support (tap/long-press carry a
+// position, so they can name a segment; a swipe carries a start and
+// end position, so it can name a direction — see DIALS-DESIGN.md).
+const (
+	StripUnused    = "unused"
+	StripStopAll   = "stop-all"   // tap / long-press / swipe
+	StripPressDial = "press-dial" // tap / long-press only (needs a segment)
+	StripFineAll   = "fine-all"   // swipe only (no single segment)
+)
+
+func validStripAction(a string) bool {
+	switch a {
+	case StripUnused, StripStopAll, StripPressDial, StripFineAll:
+		return true
+	}
+	return false
+}
+
+// StripGestures holds the user's assignments for Stream Deck +
+// strip touches. All four start unassigned.
+type StripGestures struct {
+	Tap        string `json:"tap"`
+	LongPress  string `json:"longPress"`
+	SwipeLeft  string `json:"swipeLeft"`
+	SwipeRight string `json:"swipeRight"`
+}
+
+func stripDefaults() StripGestures {
+	return StripGestures{Tap: StripUnused, LongPress: StripUnused, SwipeLeft: StripUnused, SwipeRight: StripUnused}
+}
+
+// migrateStripGestures coerces unknown values to "unused" and keeps
+// each gesture to actions that make sense for it: "press-dial"
+// needs a tapped segment (swipes can't carry it) and "fine-all" is
+// a whole-strip action (a single-segment tap can't carry it).
+func migrateStripGestures(g StripGestures) StripGestures {
+	d := stripDefaults()
+	if validStripAction(g.Tap) && g.Tap != StripFineAll {
+		d.Tap = g.Tap
+	}
+	if validStripAction(g.LongPress) && g.LongPress != StripFineAll {
+		d.LongPress = g.LongPress
+	}
+	if validStripAction(g.SwipeLeft) && g.SwipeLeft != StripPressDial {
+		d.SwipeLeft = g.SwipeLeft
+	}
+	if validStripAction(g.SwipeRight) && g.SwipeRight != StripPressDial {
+		d.SwipeRight = g.SwipeRight
+	}
+	return d
+}
+
+// dialFunction returns the assigned function for dial i, or
+// DialUnused when out of range / unconfigured.
+func (s *Settings) dialFunction(i int) string {
+	if s == nil || i < 0 || i >= len(s.Dials) {
+		return DialUnused
+	}
+	if f := s.Dials[i].Function; validDialFunction(f) {
+		return f
+	}
+	return DialUnused
+}
+
+// NumPadSettings is the Number Pad Mode section (v2.5.0,
+// NUMPAD-DESIGN.md). Keys holds exactly numPadKeyCount entries in
+// physical grid order once migrated; a nil entry — or one whose
+// action is unset/"none" — is an UNASSIGNED key.
+//
+// NO DEFAULT ASSIGNMENTS (Vaughn's standing rule, same as the
+// dials): every pad key starts unassigned and the mode itself
+// starts OFF. Enabled is a plain bool on purpose, with the
+// startOnLogin convention: ABSENT MEANS OFF — a pre-v2.5.0
+// settings file has no "numPad" key and must not gain keyboard
+// capture by upgrading.
+type NumPadSettings struct {
+	Enabled bool      `json:"enabled"`
+	Keys    []*Button `json:"keys"`
+	// ShowAssistant is the user's show/hide preference for the
+	// on-screen assistant window. Turning the mode on always shows
+	// the window (and sets this true); the manual toggle and the
+	// window's close box update it.
+	ShowAssistant bool `json:"showAssistant,omitempty"`
+	// AssistantX / AssistantY remember the assistant window's
+	// position (screen coordinates of its top-left corner). nil =
+	// never placed by the user; the window opens at its default
+	// corner (bottom-right of the work area).
+	AssistantX *int `json:"assistantX,omitempty"`
+	AssistantY *int `json:"assistantY,omitempty"`
+}
+
+// numPadKeyCount is the number of keys on a standard number pad.
+const numPadKeyCount = 17
+
+// unassignedNumPad is the pad section every fresh or pre-v2.5.0
+// settings file gets: mode off, all 17 keys unassigned.
+func unassignedNumPad() NumPadSettings {
+	return NumPadSettings{Enabled: false, Keys: make([]*Button, numPadKeyCount)}
+}
+
+// migrateNumPad normalises a loaded pad section: exactly
+// numPadKeyCount key entries (short arrays padded with nils, long
+// ones truncated), each stored entry's Key field set to its grid
+// index. A user's saved assignments pass through unchanged.
+func migrateNumPad(np NumPadSettings) NumPadSettings {
+	out := NumPadSettings{
+		Enabled:       np.Enabled,
+		ShowAssistant: np.ShowAssistant,
+		AssistantX:    np.AssistantX,
+		AssistantY:    np.AssistantY,
+		Keys:          make([]*Button, numPadKeyCount),
+	}
+	for i := 0; i < numPadKeyCount && i < len(np.Keys); i++ {
+		if np.Keys[i] != nil {
+			b := np.Keys[i]
+			b.Key = i
+			out.Keys[i] = b
+		}
+	}
+	return out
+}
+
+// numPadButton returns the stored button for pad key idx, or a
+// synthetic unassigned one (mirrors Settings.button for deck keys).
+func (s *Settings) numPadButton(idx int) *Button {
+	if s != nil && idx >= 0 && idx < len(s.NumPad.Keys) {
+		if b := s.NumPad.Keys[idx]; b != nil {
+			if b.Action == nil {
+				b.Action = &Action{Type: "none"}
+			}
+			return b
+		}
+	}
+	return &Button{Key: idx, Label: "", Symbol: "", Color: "#000000", TextColor: "#ffffff", Image: "", Action: &Action{Type: "none"}}
+}
+
+// ensureNumPadButton returns the stored button for pad key idx,
+// creating + storing it when the slot is still unassigned.
+func (s *Settings) ensureNumPadButton(idx int) *Button {
+	if idx < 0 || idx >= numPadKeyCount {
+		return &Button{Key: idx, Action: &Action{Type: "none"}}
+	}
+	if len(s.NumPad.Keys) != numPadKeyCount {
+		s.NumPad = migrateNumPad(s.NumPad)
+	}
+	if s.NumPad.Keys[idx] == nil {
+		s.NumPad.Keys[idx] = &Button{Key: idx, Color: "#111111", TextColor: "#ffffff", Action: &Action{Type: "none"}}
+	}
+	if s.NumPad.Keys[idx].Action == nil {
+		s.NumPad.Keys[idx].Action = &Action{Type: "none"}
+	}
+	return s.NumPad.Keys[idx]
+}
+
+// numPadAssigned reports whether pad key idx has a real assignment:
+// a stored button whose action type is set and is not "none". A
+// key with only a label/picture but the "— Nothing —" action is
+// NOT assigned — in Number Pad Mode it passes through untouched
+// (NUMPAD-DESIGN.md section 2).
+func (s *Settings) numPadAssigned(idx int) bool {
+	if s == nil || idx < 0 || idx >= len(s.NumPad.Keys) {
+		return false
+	}
+	b := s.NumPad.Keys[idx]
+	return b != nil && b.Action != nil && b.Action.Type != "" && b.Action.Type != "none"
 }
 
 // Switcher is the ATEM video switcher section (v2.1.0, atem.go).
@@ -275,7 +508,22 @@ type Settings struct {
 	Camera       Camera       `json:"camera"`
 	SerialDevice SerialDevice `json:"serialDevice"`
 	Switcher     Switcher     `json:"switcher"`
-	Buttons      []*Button    `json:"buttons"`
+	// Dials (v2.3.0): Stream Deck + dial assignments. Files written
+	// before v2.3.0 have no "dials" key; loadSettings starts from
+	// defaultSettings(), so an absent section lands on all-unassigned
+	// (Vaughn's no-defaults rule, 2026-12-13) and nothing changes
+	// until the user assigns a dial in the editor.
+	Dials []DialConfig `json:"dials"`
+	// Strip (v2.3.0): strip gesture assignments. Pre-v2.3.0 files
+	// have no "strip" key and land on all-unassigned, like dials.
+	Strip StripGestures `json:"strip"`
+	// NumPad (v2.5.0): Number Pad Mode. Pre-v2.5.0 files have no
+	// "numPad" key; loadSettings starts from defaultSettings(), so
+	// an absent section lands on mode OFF with the whole pad
+	// unassigned (Vaughn's no-defaults rule) and nothing about the
+	// keyboard changes until the user turns the mode on.
+	NumPad  NumPadSettings `json:"numPad"`
+	Buttons []*Button      `json:"buttons"`
 	// StartupPreset: on launch the app sends the camera to this preset
 	// (app numbering, from 1). nil = never chosen, defaults to 1;
 	// 0 = off (don't move the camera at startup). Vaughn, 2026-12-04.
@@ -288,6 +536,25 @@ type Settings struct {
 	// with today, and the compatibility contract says it must not
 	// change under them.
 	AllowNetworkAccess *bool `json:"allowNetworkAccess,omitempty"`
+	// StartOnLogin (v2.4.0): when true the app registers itself in
+	// the per-user Windows Run key so it starts — minimized to the
+	// tray — when the user signs in (SETTINGS-APPDATA-DESIGN.md §8,
+	// autostart.go). It is a plain bool on purpose, and the
+	// convention is the OPPOSITE of AllowNetworkAccess above:
+	// ABSENT MEANS OFF, because a startup entry must never appear
+	// unasked — settings files written before v2.4.0 have no such
+	// field and must not gain a Run entry by upgrading.
+	StartOnLogin bool `json:"startOnLogin,omitempty"`
+}
+
+// knownSettingsKeys lists EVERY top-level JSON key of the Settings
+// struct above. The backup-import endpoint uses it both to recognise
+// a backup and to reject null sections (see POST /api/import). Keep
+// it in step with the struct: a new settings field belongs here too.
+var knownSettingsKeys = []string{
+	"port", "deckModel", "brightness", "camera", "serialDevice",
+	"switcher", "dials", "strip", "buttons", "startupPreset",
+	"allowNetworkAccess", "startOnLogin", "numPad",
 }
 
 // AllowNetwork reports the effective network-access switch: an
@@ -387,13 +654,24 @@ func defaultSettings() *Settings {
 		Camera:       cameraDefaults(),
 		SerialDevice: SerialDevice{Name: "Mic Stand (Arduino)", ComPort: "COM3", Baud: 9600},
 		Switcher:     switcherDefaults(),
+		Dials:        unassignedDials(),
+		Strip:        stripDefaults(),
+		NumPad:       unassignedNumPad(),
 		Buttons:      []*Button{},
 	}
 }
 
 var settingsPath string
 
-func exeDir() string {
+// settingsSource is a short human-readable note on where the loaded
+// settings came from, set by loadSettings on every run and included
+// in its startup log line (SETTINGS-APPDATA-DESIGN.md §2).
+var settingsSource string
+
+// exeDir is a package-level var (not a plain func) so tests can point
+// the "folder beside the exe" at a temp dir; production behaviour is
+// exactly what the func did before. Callers keep calling exeDir().
+var exeDir = func() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return "."
@@ -401,31 +679,143 @@ func exeDir() string {
 	return filepath.Dir(exe)
 }
 
-// loadSettings reads settings.json from beside the .exe (or from
-// $PTZ_SETTINGS in tests), applies defaults/migration, and folds any
-// neighbouring Node-edition images/ folder pictures into ImageData once.
+// settingsDir resolves the folder that holds settings.json when
+// $PTZ_SETTINGS is not in play (SETTINGS-APPDATA-DESIGN.md §1), in
+// order: $LOCALAPPDATA, then os.UserConfigDir() — each joined with
+// the "PTZ Deck Lite" subfolder (on Windows the first yields
+// %LOCALAPPDATA%\PTZ Deck Lite\settings.json) — then the home-dir
+// fallback ".ptz-deck-lite", then the exe folder itself as a last
+// resort. Env vars are read at call time so tests can steer the
+// result with t.Setenv.
+func settingsDir() string {
+	if v := os.Getenv("LOCALAPPDATA"); v != "" {
+		return filepath.Join(v, "PTZ Deck Lite")
+	}
+	if cfg, err := os.UserConfigDir(); err == nil && cfg != "" {
+		return filepath.Join(cfg, "PTZ Deck Lite")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".ptz-deck-lite")
+	}
+	logf("[app] WARNING: no AppData/config/home folder could be resolved — settings fall back to the folder beside the exe")
+	return exeDir()
+}
+
+// loadSettings resolves the settings file (AppData since v2.4.0,
+// with the one-time migration from beside the exe), reads it, and
+// applies defaults/migration via parseSettings. $PTZ_SETTINGS names
+// the file directly (tests/dev): no migration, no folder creation.
 func loadSettings() *Settings {
-	settingsPath = filepath.Join(exeDir(), "settings.json")
-	// When developing/testing, allow PTZ_SETTINGS to point elsewhere.
 	if v := os.Getenv("PTZ_SETTINGS"); v != "" {
 		settingsPath = v
+		settingsSource = "test override ($PTZ_SETTINGS)"
+		s := loadSettingsFile(settingsPath)
+		logf("[app] Settings file: %s (%s)", settingsPath, settingsSource)
+		return s
 	}
-	data, err := os.ReadFile(settingsPath)
+	newPath := filepath.Join(settingsDir(), "settings.json")
+	oldPath := filepath.Join(exeDir(), "settings.json")
+	_, newErr := os.Stat(newPath)
+	_, oldErr := os.Stat(oldPath)
+	switch {
+	case newErr == nil:
+		// Normal v2.4.0+ run (also the both-exist case: AppData wins,
+		// the old file is ignored and left untouched).
+		settingsPath = newPath
+		settingsSource = "AppData settings file"
+	case oldErr == nil:
+		// MIGRATE: copy the old file's bytes to the new path with the
+		// atomic-write helper, then load from the new file. The old
+		// file is never deleted or modified. If the copy fails, fall
+		// back to the old path for this run; migration retries on the
+		// next start.
+		data, rerr := os.ReadFile(oldPath)
+		var werr error
+		if rerr != nil {
+			werr = rerr
+		} else {
+			werr = writeSettingsAtomic(newPath, data)
+		}
+		if werr != nil {
+			logf("[app] Could not copy settings to %s (%v) — using the file beside the exe for this run; migration will retry next start", newPath, werr)
+			settingsPath = oldPath
+			settingsSource = "file beside the exe (AppData copy failed)"
+		} else {
+			settingsPath = newPath
+			settingsSource = "migrated from the file beside the exe"
+		}
+	default:
+		// Fresh install: defaults WITH the standard switcher row,
+		// written to the new file immediately so the file and folder
+		// exist from the first run. An EXISTING file never gets
+		// buttons added to it — see parseSettings.
+		settingsPath = newPath
+		settingsSource = "fresh defaults — no settings file found"
+		s := defaultSettings()
+		s.Buttons = freshDefaultButtons()
+		if err := saveSettings(s); err != nil {
+			logf("[app] Could not write fresh settings to %s: %v", newPath, err)
+		}
+		logf("[app] Settings file: %s (%s)", settingsPath, settingsSource)
+		return s
+	}
+	s := loadSettingsFile(settingsPath)
+	logf("[app] Settings file: %s (%s)", settingsPath, settingsSource)
+	return s
+}
+
+// loadSettingsFile reads one settings file and runs it through the
+// parse/migrate pipeline. A file that cannot be read at all behaves
+// as it always has: fresh defaults WITH the standard switcher row.
+func loadSettingsFile(path string) *Settings {
+	data, err := os.ReadFile(path)
 	if err != nil {
-		// No settings file at all: a fresh install starts with the
-		// standard switcher row (freshDefaultButtons). An EXISTING
-		// file never gets buttons added to it — see below.
 		s := defaultSettings()
 		s.Buttons = freshDefaultButtons()
 		return s
 	}
+	return parseSettings(data)
+}
+
+// parseSettings is the shared parse+migrate pipeline for settings
+// bytes, used by loadSettings and by the backup-import endpoint:
+// seed from defaults, unmarshal over them, then apply the camera /
+// switcher / dial / strip migrations, serial defaults, the
+// nil-buttons rule, deck-model validation, the port default and the
+// legacy-images fold-in. An UNPARSEABLE body yields plain defaults
+// with NO fresh buttons (the asymmetry is deliberate and preserved:
+// a corrupt existing file must not gain buttons it never had).
+func parseSettings(data []byte) *Settings {
 	s := defaultSettings()
 	if err := json.Unmarshal(data, s); err != nil {
-		s = defaultSettings()
-		return s
+		return defaultSettings()
+	}
+	// Nil button elements must never survive this pipeline
+	// (v2.4.0 fix pass round 2): buttons is a []*Button, so a
+	// hand-corrupted settings file — or a backup — carrying
+	// {"buttons":[null]} unmarshals a nil *Button, and the first
+	// code that ranged over the buttons and dereferenced one
+	// (importLegacyImages) panicked, which on the file-load path
+	// would be a startup crash. Choice: DROP nil elements here —
+	// a null entry carries no key, label or action worth keeping,
+	// and dropping it keeps every later buttons loop safe without
+	// inventing a phantom button. (Dials needs no equivalent:
+	// []DialConfig holds values, so a null dial element becomes a
+	// zero DialConfig that migrateDials normalises to "unused".)
+	if s.Buttons != nil {
+		kept := make([]*Button, 0, len(s.Buttons))
+		for _, b := range s.Buttons {
+			if b != nil {
+				kept = append(kept, b)
+			}
+		}
+		s.Buttons = kept
 	}
 	s.Camera = migrateCamera(s.Camera)
 	s.Switcher = migrateSwitcher(s.Switcher)
+	s.Dials = migrateDials(s.Dials)
+	s.Strip = migrateStripGestures(s.Strip)
+	s.NumPad = migrateNumPad(s.NumPad)
 	if s.SerialDevice.ComPort == "" && s.SerialDevice.Name == "" && s.SerialDevice.Baud == 0 {
 		s.SerialDevice = SerialDevice{Name: "Mic Stand (Arduino)", ComPort: "COM3", Baud: 9600}
 	}
@@ -438,9 +828,15 @@ func loadSettings() *Settings {
 	if _, ok := editorModels[s.DeckModel]; !ok {
 		s.DeckModel = "original"
 	}
-	if s.Port == 0 {
+	// An out-of-range port must be repaired here, on every load
+	// path: left through, it would persist and brick the NEXT
+	// launch (the web server cannot listen on port 99999 or -1
+	// and the app exits). 0 was the only case repaired before
+	// v2.4.0's adversarial review.
+	if s.Port < 1 || s.Port > 65535 {
 		s.Port = 8088
 	}
+	s.Brightness = clampI(s.Brightness, 0, 100)
 	importLegacyImages(s)
 	return s
 }
@@ -451,6 +847,9 @@ func loadSettings() *Settings {
 func importLegacyImages(s *Settings) {
 	dir := filepath.Join(exeDir(), "images")
 	for _, b := range s.Buttons {
+		if b == nil {
+			continue // defence in depth: parseSettings already drops nil buttons
+		}
 		if b.ImageData != "" || b.Image == "" {
 			continue
 		}
@@ -462,18 +861,53 @@ func importLegacyImages(s *Settings) {
 	}
 }
 
+// writeSettingsAtomic writes data to path crash-safely: create the
+// folder if needed, write a temp file in the SAME folder, then rename
+// it over the target — a crash mid-write leaves either the old
+// complete file or the new complete one, never a torn one. The file
+// lands with 0644 permissions. saveSettings and the AppData migration
+// copy both go through here (SETTINGS-APPDATA-DESIGN.md §4).
+func writeSettingsAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "settings-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	defer os.Remove(tmpName) // no-op once the rename has happened
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Chmod(0o644); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmpName, path)
+}
+
 // saveSettings writes the whole settings struct back as pretty JSON —
-// the same formatting the Node edition used, so diffs stay readable.
+// the same formatting the Node edition used, so diffs stay readable —
+// via the atomic-write helper, so a crash can never tear the file.
 func saveSettings(s *Settings) error {
 	data, err := json.MarshalIndent(s, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(settingsPath, data, 0o644)
+	return writeSettingsAtomic(settingsPath, data)
 }
 
 func (s *Settings) button(key int) *Button {
 	for _, b := range s.Buttons {
+		if b == nil {
+			continue
+		}
 		if b.Key == key {
 			if b.Action == nil {
 				b.Action = &Action{Type: "none"}
@@ -487,6 +921,9 @@ func (s *Settings) button(key int) *Button {
 // ensureButton returns the stored button for key, creating + appending it.
 func (s *Settings) ensureButton(key int) *Button {
 	for _, b := range s.Buttons {
+		if b == nil {
+			continue
+		}
 		if b.Key == key {
 			if b.Action == nil {
 				b.Action = &Action{Type: "none"}

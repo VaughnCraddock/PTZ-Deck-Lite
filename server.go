@@ -15,6 +15,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"embed"
 	"encoding/json"
@@ -25,6 +26,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -346,6 +348,9 @@ func statusObj() map[string]any {
 		"switcher":           switcherStatusObj(),
 		"preview":            previewStatusObj(),
 		"allowNetworkAccess": settings.AllowNetwork(),
+		// v2.5.0: Number Pad Mode's honest capture state (enabled in
+		// settings vs actually capturing, plus the last hook error).
+		"numPad": numPadProd.Status(),
 		// lanURL (v2.2.0, qr.go): the address phones/tablets on
 		// this network should open, computed server-side from the
 		// PC's own interfaces — the browser's location.hostname
@@ -465,7 +470,12 @@ func routes() http.Handler {
 	// blank. (v1 trust model: no password on the app, view separation
 	// is the boundary — same as /api/export being a deliberate act.)
 	mux.HandleFunc("GET /api/editor-settings", func(w http.ResponseWriter, r *http.Request) {
-		sendJSON(w, 200, map[string]any{"settings": settings, "version": appVersion})
+		// v2.4.0: the Settings view also gets the settings file's
+		// location (shown in the Backup box). Settings view only —
+		// deliberately NOT in /api/bootstrap, which every LAN phone
+		// receives.
+		sendJSON(w, 200, map[string]any{"settings": settings, "version": appVersion,
+			"settingsPath": settingsPath, "settingsDir": filepath.Dir(settingsPath)})
 	})
 	mux.HandleFunc("GET /api/status", func(w http.ResponseWriter, r *http.Request) {
 		sendJSON(w, 200, statusObj())
@@ -481,6 +491,16 @@ func routes() http.Handler {
 		}
 		next.Camera = migrateCamera(next.Camera)
 		next.Switcher = migrateSwitcher(next.Switcher)
+		next.Dials = migrateDials(next.Dials)
+		next.Strip = migrateStripGestures(next.Strip)
+		next.NumPad = migrateNumPad(next.NumPad)
+		// v2.3.0: a settings save can reassign dials or retarget the
+		// camera — stop all dial motion BEFORE the new config lands,
+		// so nothing is left moving under the old one.
+		dialEngineProd.StopAll("settings saved")
+		// v2.5.0: same rule for the number pad — release any held
+		// pad keys against the OLD assignments before the swap.
+		numPadProd.ReleaseAll("settings saved")
 		if _, ok := editorModels[next.DeckModel]; !ok {
 			next.DeckModel = "original"
 		}
@@ -502,15 +522,39 @@ func routes() http.Handler {
 				}
 			}
 		}
+		// Same picture preservation for number-pad keys (v2.5.0).
+		for i := range next.NumPad.Keys {
+			nb := next.NumPad.Keys[i]
+			if nb == nil {
+				continue
+			}
+			if nb.Image == "" {
+				nb.ImageData = ""
+				continue
+			}
+			if nb.ImageData == "" {
+				if ob := settings.numPadButton(nb.Key); ob != nil && ob.Image == nb.Image {
+					nb.ImageData = ob.ImageData
+				}
+			}
+		}
 		settings = &next
 		s := settings
 		stateMu.Unlock()
 		_ = saveSettings(s)
 		configureAtem()
 		deck.repaint(s, lastPressed)
+		// v2.5.0: the save may have flipped Number Pad Mode or
+		// changed pad assignments — bring the hook in line and
+		// repaint the assistant window.
+		numPadProd.ApplySettings(s)
+		numPadProd.RefreshAssistant()
 		sendJSON(w, 200, map[string]any{"ok": true})
 	})
 	mux.HandleFunc("POST /api/camera", func(w http.ResponseWriter, r *http.Request) {
+		// v2.3.0: switching the camera stops dial motion first — the
+		// old camera must never be left moving.
+		dialEngineProd.StopAll("camera switch")
 		var body map[string]json.RawMessage
 		_ = json.Unmarshal(readBody(r), &body)
 		stateMu.Lock()
@@ -723,6 +767,80 @@ func routes() http.Handler {
 		logf("[app] Network access %s — web server now binds %s", map[bool]string{true: "ON", false: "OFF"}[*body.Allow], bindAddrFor(s))
 		sendJSON(w, 200, map[string]any{"ok": true, "allowNetworkAccess": s.AllowNetwork(), "bind": bindAddrFor(s)})
 	})
+	// v2.4.0: start on login (SETTINGS-APPDATA-DESIGN.md §8). The
+	// order of operations is the honesty requirement: (1) the
+	// startup-entry (registry) change happens FIRST — if it fails,
+	// nothing else changes and the answer says so; (2) only then is
+	// the setting updated and saved, and if the SAVE fails the
+	// registry change is rolled back, so the setting, the file and
+	// the startup entry never end up claiming different states
+	// silently. POST-only, like the other toggles.
+	mux.HandleFunc("POST /api/start-on-login", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Enabled *bool `json:"enabled"`
+		}
+		_ = json.Unmarshal(readBody(r), &body)
+		if body.Enabled == nil {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "Missing enabled field"})
+			return
+		}
+		enabled := *body.Enabled
+		word := "off"
+		if enabled {
+			word = "on"
+		}
+		// Snapshot the startup entry's ACTUAL state before changing
+		// anything (v2.4.0 fix pass, F2): if the save below fails,
+		// the rollback must restore exactly this — the entry on the
+		// machine can legitimately differ from what the setting
+		// implies (a stale path from a moved exe, an entry removed
+		// by hand), and re-deriving Enable/Disable from the setting
+		// would "restore" a state that never existed.
+		prevCmd, prevPresent := autostartProd.Current()
+		// (1) Registry first.
+		var regErr error
+		var exe string
+		if enabled {
+			exe, regErr = executablePath()
+			if regErr == nil {
+				regErr = autostartProd.Enable(autostartCommand(exe))
+			}
+		} else {
+			regErr = autostartProd.Disable()
+		}
+		if regErr != nil {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "Could not turn start on login " + word + ": " + regErr.Error()})
+			return
+		}
+		// (2) Setting + save, with registry rollback on save failure.
+		stateMu.Lock()
+		prev := settings.StartOnLogin
+		settings.StartOnLogin = enabled
+		s := settings
+		stateMu.Unlock()
+		if err := saveSettings(s); err != nil {
+			stateMu.Lock()
+			settings.StartOnLogin = prev
+			stateMu.Unlock()
+			// Restore the SNAPSHOT taken before the change, not a
+			// state re-derived from the previous setting value.
+			var rbErr error
+			if prevPresent {
+				rbErr = autostartProd.Enable(prevCmd)
+			} else {
+				rbErr = autostartProd.Disable()
+			}
+			if rbErr != nil {
+				logf("[app] Start on login save failed (%v) and the startup entry could not be put back: %v", err, rbErr)
+			} else {
+				logf("[app] Start on login save failed (%v) — startup entry put back to match", err)
+			}
+			sendJSON(w, 500, map[string]any{"ok": false, "error": "Start on login could not be saved: " + err.Error()})
+			return
+		}
+		logf("[app] Start on login %s", strings.ToUpper(word))
+		sendJSON(w, 200, map[string]any{"ok": true, "startOnLogin": enabled})
+	})
 	mux.HandleFunc("POST /api/key", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			Index int  `json:"index"`
@@ -851,7 +969,7 @@ func routes() http.Handler {
 		}
 		filename := fmt.Sprintf("key-%d.%s", body.Key, ext)
 		// Go edition: the picture lives inside settings.json (ImageData),
-		// keeping the deliverable at exactly 2 files.
+		// keeping the deliverable at just the exe.
 		stateMu.Lock()
 		b := settings.ensureButton(body.Key)
 		b.Image = filename
@@ -882,6 +1000,310 @@ func routes() http.Handler {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		w.WriteHeader(200)
 		_, _ = w.Write(body)
+	})
+	// v2.4.0: backup import (SETTINGS-APPDATA-DESIGN.md §5). The UI
+	// posts the chosen file's RAW contents. Validation happens BEFORE
+	// anything live changes — (1) the body must be a JSON object,
+	// (2) it must carry at least one known top-level settings key,
+	// (3) it is parsed through the same pipeline as a file load — so
+	// a rejected import leaves the in-memory settings AND the file on
+	// disk untouched. POST-only, like export, so the Finding-2 guard
+	// covers it.
+	mux.HandleFunc("GET /api/import", func(w http.ResponseWriter, r *http.Request) {
+		sendJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "Import is POST-only"})
+	})
+	mux.HandleFunc("POST /api/import", func(w http.ResponseWriter, r *http.Request) {
+		raw := readBody(r)
+		var obj map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "That doesn't look like a PTZ Deck Lite settings backup"})
+			return
+		}
+		// Key matching here is CASE-INSENSITIVE on purpose (v2.4.0
+		// fix pass round 2): Go's encoding/json matches struct
+		// fields case-insensitively, so a backup key "Buttons" or
+		// "BUTTONS" lands on the same Settings field as "buttons".
+		// Any check that only looked for the exact-case spelling
+		// could be bypassed by re-casing the key.
+		known := false
+		for key := range obj {
+			for _, k := range knownSettingsKeys {
+				if strings.EqualFold(key, k) {
+					known = true
+					break
+				}
+			}
+			if known {
+				break
+			}
+		}
+		if !known {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "That doesn't look like a PTZ Deck Lite settings backup"})
+			return
+		}
+		// A known key set to JSON null must ALSO be refused (v2.4.0
+		// fix pass, F1): null unmarshals silently into every Go type,
+		// so the probe below cannot see it — {"buttons":null} passes
+		// the probe, parseSettings then resets that section to
+		// defaults, and the save overwrites the live settings file
+		// with those defaults. Silent data loss. The only keys where
+		// null is a legitimate value are the two pointer fields,
+		// startupPreset and allowNetworkAccess. Round 2: the match
+		// is case-insensitive (strings.EqualFold) for BOTH the known
+		// keys and the pointer-field exemption, because the original
+		// exact-match version was bypassed by {"Buttons":null} /
+		// {"BUTTONS":null} / {"Dials":null} — the null still landed
+		// on the struct field and wiped that section.
+		for key, rawVal := range obj {
+			if string(bytes.TrimSpace(rawVal)) != "null" {
+				continue
+			}
+			if strings.EqualFold(key, "startupPreset") || strings.EqualFold(key, "allowNetworkAccess") {
+				continue
+			}
+			for _, k := range knownSettingsKeys {
+				if strings.EqualFold(key, k) {
+					sendJSON(w, 400, map[string]any{"ok": false, "error": "That backup has an empty (\"null\") \"" + k + "\" section — nothing was changed"})
+					return
+				}
+			}
+		}
+		// A buttons array containing a null ELEMENT must also be
+		// refused (round 2): buttons is a []*Button, so a null
+		// element unmarshals to a nil *Button, which used to panic
+		// parseSettings (nil dereference in importLegacyImages)
+		// and kill the request with no JSON answer. The key match
+		// is case-insensitive for the same reason as above. (Dials
+		// needs no such check: it is a []DialConfig of values, so a
+		// null element becomes a zero DialConfig that migrateDials
+		// normalises to "unused" — no pointer, no panic.)
+		for key, rawVal := range obj {
+			if !strings.EqualFold(key, "buttons") {
+				continue
+			}
+			var elems []json.RawMessage
+			if err := json.Unmarshal(rawVal, &elems); err != nil {
+				continue // not an array — the probe unmarshal below refuses it
+			}
+			for _, el := range elems {
+				if string(bytes.TrimSpace(el)) == "null" {
+					sendJSON(w, 400, map[string]any{"ok": false, "error": "That backup has an empty (\"null\") entry in its \"buttons\" section — nothing was changed"})
+					return
+				}
+			}
+		}
+		// A known key with the WRONG TYPE ({"port":"abc"}) must also
+		// be refused: parseSettings deliberately swallows unmarshal
+		// errors and falls back to factory defaults (the right
+		// behaviour for a corrupt file at load time), but here those
+		// defaults would overwrite the live settings AND the file —
+		// silent data loss. Probe-unmarshal into a throwaway value
+		// first; loadSettings' own behaviour is unchanged.
+		var probe Settings
+		if err := json.Unmarshal(raw, &probe); err != nil {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "That backup's contents don't match the settings format — nothing was changed"})
+			return
+		}
+		next := parseSettings(raw)
+		// A restore can reassign dials or retarget the camera — stop
+		// all dial motion BEFORE the new config lands (same rule as
+		// POST /api/settings).
+		dialEngineProd.StopAll("settings imported")
+		// v2.5.0: same dead-man rule for held number-pad keys.
+		numPadProd.ReleaseAll("settings imported")
+		stateMu.Lock()
+		// Same button-picture preservation as POST /api/settings: a
+		// backup whose button still names a picture this PC already
+		// holds the data for keeps the picture.
+		for i := range next.Buttons {
+			nb := next.Buttons[i]
+			if nb.Image == "" {
+				nb.ImageData = ""
+				continue
+			}
+			if nb.ImageData == "" {
+				if ob := settings.button(nb.Key); ob != nil && ob.Image == nb.Image {
+					nb.ImageData = ob.ImageData
+				}
+			}
+		}
+		prev := settings
+		settings = next
+		s := settings
+		stateMu.Unlock()
+		if err := saveSettings(s); err != nil {
+			// The import did not land on disk, so it must not land
+			// in memory either — otherwise the two silently diverge
+			// and the import vanishes on the next restart while the
+			// user was told it worked. Roll the swap back and say so.
+			stateMu.Lock()
+			settings = prev
+			stateMu.Unlock()
+			logf("[app] Imported settings could not be saved (%v) — import rolled back, nothing was changed", err)
+			sendJSON(w, 500, map[string]any{"ok": false, "error": "Imported settings could not be saved: " + err.Error()})
+			return
+		}
+		configureAtem()
+		deck.repaint(s, lastPressed)
+		// v2.5.0: a restore can flip Number Pad Mode too — bring
+		// the hook in line with the restored settings.
+		numPadProd.ApplySettings(s)
+		numPadProd.RefreshAssistant()
+		sendJSON(w, 200, map[string]any{"ok": true})
+	})
+	// v2.4.0: the single-instance stop endpoint (§9). NOT part of
+	// the UI and never usable from the LAN: it answers only
+	// LOOPBACK requests presenting this run's random token (the
+	// X-PTZ-Instance-Token header, written to the instance file in
+	// the settings folder — a file only this PC can read), and it
+	// triggers the exact same quit path as the tray's Quit. A
+	// second copy uses it after the user answers Yes to the
+	// already-running prompt.
+	mux.HandleFunc("POST /api/internal/quit", func(w http.ResponseWriter, r *http.Request) {
+		host, _, err := net.SplitHostPort(r.RemoteAddr)
+		ip := net.ParseIP(host)
+		if err != nil || ip == nil || !ip.IsLoopback() {
+			sendJSON(w, 403, map[string]any{"ok": false, "error": "Forbidden"})
+			return
+		}
+		if !instanceTokenOK(r.Header.Get("X-PTZ-Instance-Token")) {
+			sendJSON(w, 403, map[string]any{"ok": false, "error": "Forbidden"})
+			return
+		}
+		// v2.4.0 fix pass, F3: if the quit path is not wired yet
+		// (this copy is still starting up), say so with a 503 —
+		// answering 200 and then dropping the request would tell
+		// the waiting copy "stop delivered" while nothing stops,
+		// and it would sit out its full timeout on a false promise.
+		// A 503 makes signalRunningCopyToStop report "not
+		// delivered", and the waiting copy now re-sends, so the
+		// request lands once startup finishes wiring the handler.
+		f := instanceQuitFunc
+		if f == nil {
+			sendJSON(w, 503, map[string]any{"ok": false, "error": "This copy is still starting up — the stop request was not accepted"})
+			return
+		}
+		sendJSON(w, 200, map[string]any{"ok": true})
+		logf("[app] Stop requested by a newly launched copy — shutting down so it can start")
+		// Brief delay so this response is fully out before the
+		// shutdown sequence stops the web server.
+		go func() {
+			time.Sleep(50 * time.Millisecond)
+			f()
+		}()
+	})
+	// v2.4.0: open the folder that holds the settings file (Windows
+	// Explorer; other platforms answer with a plain error and the
+	// Settings view shows the path as text).
+	mux.HandleFunc("POST /api/open-settings-folder", func(w http.ResponseWriter, r *http.Request) {
+		_ = readBody(r)
+		if err := platOpenFolder(filepath.Dir(settingsPath)); err != nil {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		sendJSON(w, 200, map[string]any{"ok": true})
+	})
+	// v2.5.0: Number Pad Mode endpoints (NUMPAD-DESIGN.md). The
+	// toggle applies IMMEDIATELY (like start-on-login): the hook
+	// installs/uninstalls the moment it flips, and the answer
+	// carries the honest capture status — enabled in settings is
+	// not the same as actually capturing, and the response says
+	// which one it is.
+	mux.HandleFunc("POST /api/numpad", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Enabled *bool `json:"enabled"`
+		}
+		_ = json.Unmarshal(readBody(r), &body)
+		if body.Enabled == nil {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "Missing enabled field"})
+			return
+		}
+		applyNumPadEnabled(*body.Enabled)
+		st := numPadProd.Status()
+		logf("[numpad] Number Pad Mode toggled from the editor: enabled=%v active=%v", st.Enabled, st.Active)
+		sendJSON(w, 200, map[string]any{"ok": true, "numPad": st})
+	})
+	mux.HandleFunc("POST /api/numpad-assistant", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Show *bool `json:"show"`
+		}
+		_ = json.Unmarshal(readBody(r), &body)
+		if body.Show != nil {
+			setNumPadAssistantVisible(*body.Show)
+		} else {
+			toggleNumPadAssistant()
+		}
+		sendJSON(w, 200, map[string]any{"ok": true, "assistantVisible": numPadProd.AssistantVisible()})
+	})
+	mux.HandleFunc("POST /api/numpad-test", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Index int    `json:"index"`
+			Phase string `json:"phase"`
+		}
+		_ = json.Unmarshal(readBody(r), &body)
+		if body.Index < 0 || body.Index >= numPadKeyCount {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "No such number-pad key"})
+			return
+		}
+		phase := "down"
+		if body.Phase == "up" {
+			phase = "up"
+		}
+		result := handleNumPadKey(body.Index, phase)
+		sendJSON(w, 200, map[string]any{"ok": true, "camera": result})
+	})
+	mux.HandleFunc("POST /api/numpad-upload", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Index int    `json:"index"`
+			Ext   string `json:"ext"`
+			Data  string `json:"data"`
+		}
+		_ = json.Unmarshal(readBody(r), &body)
+		if body.Index < 0 || body.Index >= numPadKeyCount {
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "No such number-pad key"})
+			return
+		}
+		ext := strings.Map(func(c rune) rune {
+			if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+				return c
+			}
+			return -1
+		}, strings.ToLower(body.Ext))
+		if ext == "" {
+			ext = "png"
+		}
+		switch ext {
+		case "png", "jpg", "jpeg", "webp", "gif", "bmp":
+		default:
+			sendJSON(w, 400, map[string]any{"ok": false, "error": "Unsupported image type"})
+			return
+		}
+		filename := fmt.Sprintf("numpad-%d.%s", body.Index, ext)
+		stateMu.Lock()
+		b := settings.ensureNumPadButton(body.Index)
+		b.Image = filename
+		b.ImageData = body.Data
+		s := settings
+		stateMu.Unlock()
+		_ = saveSettings(s)
+		numPadProd.RefreshAssistant()
+		sendJSON(w, 200, map[string]any{"ok": true, "filename": filename})
+	})
+	mux.HandleFunc("GET /api/numpad-preview/{key}", func(w http.ResponseWriter, r *http.Request) {
+		key, err := strconv.Atoi(r.PathValue("key"))
+		if err != nil || key < 0 || key >= numPadKeyCount {
+			sendJSON(w, 404, map[string]any{"ok": false, "error": "No such number-pad key"})
+			return
+		}
+		size := model().IconSize
+		if di := deck.infoSnapshot(); di.Connected {
+			size = di.IconSize
+		}
+		png := renderKeyPNG(settings.numPadButton(key), size, numPadProd.IsDown(key))
+		w.Header().Set("Content-Type", "image/png")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(200)
+		_, _ = w.Write(png)
 	})
 	mux.HandleFunc("GET /api/preview/{key}", func(w http.ResponseWriter, r *http.Request) {
 		key, _ := strconv.Atoi(r.PathValue("key"))

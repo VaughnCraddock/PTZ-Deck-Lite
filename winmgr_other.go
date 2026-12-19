@@ -12,6 +12,13 @@ func platWindowErr() error {
 	return errors.New("Window control buttons need the Windows build of PTZ Deck Lite")
 }
 
+// platOpenFolder: opening a folder in the OS file manager is a
+// Windows feature for now (v2.4.0); the Settings view still shows
+// the settings file path as text on other platforms.
+func platOpenFolder(dir string) error {
+	return errors.New("Opening the settings folder is not supported on this platform — your settings file path is shown above")
+}
+
 func platListWindows() []winTarget    { return nil }
 func platListDisplays() []displayInfo { return nil }
 

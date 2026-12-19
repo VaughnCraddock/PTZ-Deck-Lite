@@ -12,10 +12,15 @@
 //
 // Why Go?
 //
-//	The deliverable is exactly TWO files: this compiled .exe and
-//	settings.json. No Node.js install, no npm downloads, no runtime folder.
+//	The deliverable is exactly ONE file: this compiled .exe. Settings
+//	live in the user's AppData folder since v2.4.0
+//	(%LOCALAPPDATA%\PTZ Deck Lite\settings.json); a settings.json
+//	found beside the exe from an older version is migrated there
+//	automatically on first run, and the old file is left in place.
+//	No Node.js install, no npm downloads, no runtime folder.
 //	Go compiles everything — web server, editor pages, fonts, image drawing —
-//	into one static binary. (Vaughn's 2-file rule, 2026-10-22.)
+//	into one static binary. (Vaughn's 2-file rule, 2026-10-22 — the
+//	settings half moved to AppData in the v2.4.0 Store preparation.)
 //
 // How the code is organised (one package, several files):
 //
@@ -31,6 +36,11 @@
 //	visca.go       VISCA serial camera protocol
 //	serial.go      shared serial-port manager (ports stay open on purpose)
 //	serialcmd.go   generic serial device buttons (the mic stand: FWD/REV/STOP)
+//	dials.go       Stream Deck + dials + touch strip (v2.3.0, DIALS-DESIGN.md)
+//	numpad.go      Number Pad Mode: scan-code key table, capture
+//	               decisions, dispatch (v2.5.0, NUMPAD-DESIGN.md)
+//	numpad_windows.go  the WH_KEYBOARD_LL hook + assistant window
+//	numpad_other.go    non-Windows stub (mode reports unavailable)
 //	osc.go         OBSBOT driver (OSC messages over UDP)
 //	atem.go         Blackmagic ATEM switcher control (UDP 9910):
 //	               program/preview/CUT/AUTO button actions + tally
@@ -65,7 +75,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "2.2.0"
+const appVersion = "2.5.0"
 
 func openBrowser(url string) {
 	var cmd *exec.Cmd
@@ -80,23 +90,72 @@ func openBrowser(url string) {
 	_ = cmd.Start()
 }
 
+// minimizedArg is passed ONLY by the start-on-login entry
+// (autostart.go): the app starts exactly as usual — tray icon, web
+// server, deck — but does not open the editor in the browser.
+const minimizedArg = "--minimized"
+
+// parseLaunchArgs reads the launch flags, in any position:
+// restartWaitArg (a tray Restart relaunch — pause briefly before
+// grabbing the deck and the web port) and minimizedArg (started by
+// the start-on-login entry — stay in the tray, no browser pop-up).
+func parseLaunchArgs(args []string) (restartWait bool, minimized bool) {
+	for _, a := range args {
+		switch a {
+		case restartWaitArg:
+			restartWait = true
+		case minimizedArg:
+			minimized = true
+		}
+	}
+	return restartWait, minimized
+}
+
 // main wires it all together: settings → deck → editor web server.
 // If a connected deck's size differs from the editor's chosen model,
 // the editor adopts the real deck (same behaviour as the Node app).
 func main() {
+	restartWait, minimized := parseLaunchArgs(os.Args[1:])
+	// Single instance FIRST (SETTINGS-APPDATA-DESIGN.md §9), before
+	// settings, deck or server: two copies would fight over all
+	// three. runInstanceFlow returns false when this copy must exit
+	// (the user said No/Cancel, or the running copy did not stop).
+	if !runInstanceFlow(prodInstanceDeps(), restartWait) {
+		return
+	}
+	defer instanceProd.Release()
 	// A tray Restart relaunch passes --tray-restart-wait: pause
 	// briefly so the instance being replaced has fully let go of the
-	// deck and the web port before this one grabs them.
-	if len(os.Args) > 1 && os.Args[1] == restartWaitArg {
+	// deck and the web port before this one grabs them. (The
+	// instance flow above has already waited for the predecessor's
+	// guard to free; this is the original settle pause, kept.)
+	if restartWait {
 		time.Sleep(1500 * time.Millisecond)
 	}
 	settings = loadSettings()
 	logf("[app] PTZ Deck Lite v%s started — editor at http://localhost:%d", appVersion, settings.Port)
+	// The instance file (port + this run's random token) is what
+	// lets a later second copy ask THIS copy to stop — loopback
+	// only, token required (see POST /api/internal/quit).
+	writeInstanceFile(settings.Port)
+	// Start on login self-heal (§8): if the setting is on, refresh
+	// the startup entry to this exe's current path.
+	if exePath, err := executablePath(); err != nil {
+		if settings.StartOnLogin {
+			logf("[app] Start on login is on, but this app's own file path could not be found: %v", err)
+		}
+	} else {
+		syncAutostartOnStartup(settings, autostartProd, exePath)
+	}
 	if ready, msg := driverStatus(settings.Camera); ready {
 		logf("[app] Camera: %s — %s", cameraTypeOf(settings.Camera), msg)
 	} else {
 		logf("[app] Camera: %s — NOT READY: %s", cameraTypeOf(settings.Camera), msg)
 	}
+	// v2.3.0: dial events (Stream Deck +) feed the dial engine
+	// (dials.go) — rotation, presses and strip touches.
+	deck.onDial = dialEngineProd.handleEvent
+	dialEngineProd.strip = deck.repaintStrip
 	deck.connect(func(key int, phase string) { handleKey(key, phase, "deck") })
 	if d := deck.infoSnapshot(); d.Connected {
 		logf("[app] Deck connected: %s (%d keys)", d.Model, d.KeyCount)
@@ -141,10 +200,15 @@ func main() {
 		}()
 	}
 	url := fmt.Sprintf("http://localhost:%d", settings.Port)
-	go func() {
-		time.Sleep(600 * time.Millisecond)
-		openBrowser(url)
-	}()
+	// A start-on-login launch (--minimized) lives in the tray only:
+	// everything else runs, but the editor is NOT opened in the
+	// browser. A normal launch opens it as before.
+	if !minimized {
+		go func() {
+			time.Sleep(600 * time.Millisecond)
+			openBrowser(url)
+		}()
+	}
 	fmt.Printf("PTZ Deck Lite (Go edition) running:  %s\n", url)
 	if settings.AllowNetwork() {
 		fmt.Println("Network access is ON — phones/tablets on this network can open the dashboard at this PC's address on the same port.")
@@ -158,6 +222,14 @@ func main() {
 	// that feeds the dashboard status card.
 	startWatchdog()
 	startCameraTestLoop()
+	// v2.3.0: the dial engine's dead-man / podium-pulse ticker.
+	startDialTicker()
+
+	// v2.5.0: Number Pad Mode — install the keyboard hook now if
+	// the saved setting says the mode is on. When it is off this
+	// installs nothing and the keyboard is untouched. An install
+	// failure is logged and reported in the status (never hidden).
+	numPadProd.ApplySettings(settings)
 
 	// v2.1.0: the ATEM switcher supervisor (connects when switcher
 	// control is enabled and an address is set) and its periodic
@@ -168,8 +240,22 @@ func main() {
 	}
 	startSwitcherTestLoop()
 
+	// The quit path is created and wired BEFORE the web server
+	// starts (v2.4.0 fix pass, F3): the single-instance stop
+	// endpoint (POST /api/internal/quit) can be hit the moment the
+	// server is listening, and it must never find instanceQuitFunc
+	// still nil — a stop request arriving during startup would be
+	// acknowledged but silently dropped.
+	quitCh := make(chan struct{})
+	var quitOnce sync.Once
+	requestQuit := func() { quitOnce.Do(func() { close(quitCh) }) }
+	// The single-instance stop endpoint triggers exactly this same
+	// quit path as the tray's Quit.
+	instanceQuitFunc = requestQuit
+
 	if err := startWebServer(); err != nil {
 		fmt.Println("Server error:", err)
+		removeInstanceFile()
 		return
 	}
 
@@ -177,9 +263,6 @@ func main() {
 	// Quit — or a Restart, which relaunches first — is what shuts the
 	// server down. On other platforms nothing closes quitCh and the
 	// app serves until the process is killed, exactly as before.
-	quitCh := make(chan struct{})
-	var quitOnce sync.Once
-	requestQuit := func() { quitOnce.Do(func() { close(quitCh) }) }
 	startTray(trayActions{
 		openSettings: func() { openBrowser(url) },
 		restart: func() {
@@ -205,9 +288,30 @@ func main() {
 			}
 			logf("[app] Network access %s (tray) — web server now binds %s", map[bool]string{true: "ON", false: "OFF"}[allow], bindAddrFor(s))
 		},
+		numPadEnabled: func() bool {
+			stateMu.Lock()
+			defer stateMu.Unlock()
+			return settings.NumPad.Enabled
+		},
+		setNumPadEnabled: func(on bool) { applyNumPadEnabled(on) },
+		toggleAssistant:  func() { toggleNumPadAssistant() },
+		numPadActive:     func() bool { return numPadProd.Status().Active },
 	})
 
 	<-quitCh
+	// v2.3.0: on shutdown, stop anything a dial set moving — a
+	// camera or the podium motor must never be left running.
+	dialEngineProd.StopAll("app shutdown")
+	// v2.5.0: the same for the number pad — release any held pad
+	// keys, then remove the keyboard hook and hide the assistant
+	// window. The single-instance handoff arrives through this
+	// same quit path, so the outgoing copy always unhooks before
+	// the incoming copy installs its own hook.
+	numPadProd.Shutdown()
 	shutdownWebServer()
+	// Single instance: remove this run's instance file BEFORE the
+	// deferred guard Release runs, so a waiting second copy never
+	// reads a dead copy's file after acquiring the guard.
+	removeInstanceFile()
 	fmt.Println("PTZ Deck Lite stopped.")
 }

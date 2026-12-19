@@ -82,10 +82,12 @@ const (
 	tpmReturnCmd   = 0x0100
 
 	// Menu item IDs.
-	trayCmdOpen    = 1
-	trayCmdRestart = 2
-	trayCmdQuit    = 3
-	trayCmdNetwork = 4
+	trayCmdOpen      = 1
+	trayCmdRestart   = 2
+	trayCmdQuit      = 3
+	trayCmdNetwork   = 4
+	trayCmdNumPad    = 5
+	trayCmdAssistant = 6
 
 	// HWND_MESSAGE ((HWND)-3): parent for a message-only window.
 	hwndMessageParent = ^uintptr(2)
@@ -284,6 +286,24 @@ func trayShowMenu(hwnd uintptr) {
 	if trayAct.networkAccess != nil {
 		addChecked(trayCmdNetwork, "Allow network access (phones/tablets)", trayAct.networkAccess())
 	}
+	if trayAct.numPadEnabled != nil {
+		// Honest tick (v2.5.0 fix pass): the menu is rebuilt on
+		// every right-click, so it can reflect capture truth at
+		// this moment — the setting being on is not the same as
+		// the hook running. Enabled-but-not-capturing shows
+		// unticked with the reason in the label; the click still
+		// toggles the setting exactly as before.
+		label := "Number Pad Mode"
+		checked := trayAct.numPadEnabled()
+		if checked && trayAct.numPadActive != nil && !trayAct.numPadActive() {
+			label = "Number Pad Mode — NOT capturing (see Settings)"
+			checked = false
+		}
+		addChecked(trayCmdNumPad, label, checked)
+	}
+	if trayAct.toggleAssistant != nil {
+		add(trayCmdAssistant, "Show/hide number pad window")
+	}
 	add(trayCmdRestart, "Restart")
 	add(trayCmdQuit, "Quit")
 
@@ -302,6 +322,14 @@ func trayShowMenu(hwnd uintptr) {
 	case trayCmdNetwork:
 		if trayAct.setNetworkAccess != nil && trayAct.networkAccess != nil {
 			trayAct.setNetworkAccess(!trayAct.networkAccess())
+		}
+	case trayCmdNumPad:
+		if trayAct.setNumPadEnabled != nil && trayAct.numPadEnabled != nil {
+			trayAct.setNumPadEnabled(!trayAct.numPadEnabled())
+		}
+	case trayCmdAssistant:
+		if trayAct.toggleAssistant != nil {
+			trayAct.toggleAssistant()
 		}
 	case trayCmdRestart:
 		if trayAct.restart != nil {

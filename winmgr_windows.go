@@ -8,6 +8,7 @@
 package main
 
 import (
+	"os/exec"
 	"path/filepath"
 	"syscall"
 	"unsafe"
@@ -68,6 +69,12 @@ type monitorInfoEx struct {
 }
 
 func platWindowErr() error { return nil }
+
+// platOpenFolder opens dir in Windows Explorer (v2.4.0: the Settings
+// view's "Open settings folder" button).
+func platOpenFolder(dir string) error {
+	return exec.Command("explorer.exe", dir).Start()
+}
 
 func platProcessName(pid uint32) string {
 	h, _, _ := procOpenProcess.Call(processQueryLimitedInformation, 0, uintptr(pid))

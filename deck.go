@@ -71,11 +71,16 @@ type deckT struct {
 	info      deckInfoT
 	keyStates []bool
 	onKey     func(key int, phase string)
+	onDial    func(ev dialEvent)
 	// Key events go through one queue goroutine so presses are handled in
 	// the order they happened (a down always precedes its up), while the
 	// USB read loop never blocks on a slow camera command.
 	events     chan keyEvent
 	eventsOnce sync.Once
+	// Dial events get their own queue for the same reason: rotation
+	// order matters (rate is computed from event timing).
+	dialEvents     chan dialEvent
+	dialEventsOnce sync.Once
 }
 
 type keyEvent struct {
@@ -95,6 +100,20 @@ func (d *deckT) dispatch(key int, phase string) {
 		}()
 	})
 	d.events <- keyEvent{key, phase}
+}
+
+func (d *deckT) dispatchDial(ev dialEvent) {
+	d.dialEventsOnce.Do(func() {
+		d.dialEvents = make(chan dialEvent, 128)
+		go func() {
+			for ev := range d.dialEvents {
+				if d.onDial != nil {
+					d.onDial(ev)
+				}
+			}
+		}()
+	})
+	d.dialEvents <- ev
 }
 
 var deck = &deckT{info: deckInfoT{}}
@@ -132,11 +151,33 @@ func (d *deckT) connect(onKey func(key int, phase string)) {
 	d.info = deckInfoT{Connected: true, Model: hw.Name, ModelID: fmt.Sprintf("%04x", chosen.ProductID), KeyCount: hw.KeyCount, IconSize: hw.IconSize}
 	d.keyStates = make([]bool, hw.KeyCount)
 	fmt.Printf("[deck] Connected: %s, %d LCD keys, icon %dpx\n", hw.Name, hw.KeyCount, hw.IconSize)
-	go tr.ReadLoop(d.handleReport)
+	go func() {
+		tr.ReadLoop(d.handleReport)
+		// The read loop ending means the deck went away: nothing it
+		// was driving may be left moving (v2.3.0 dead-man rule).
+		dialEngineProd.StopAll("deck disconnected")
+	}()
 }
 
 func (d *deckT) handleReport(rep []byte) {
 	if len(rep) == 0 || rep[0] != 0x01 {
+		return
+	}
+	// v2.3.0: on GEN 2 decks rep[1] is the input type (Node library
+	// gen2.js). Only 0x00 is a button report; 0x02/0x03 are
+	// LCD-touch / encoder reports and must never be misread as key
+	// states. Decks without dials simply never send them.
+	// Gen 1-protocol models (Original Gen 1, Mini Gen 3 —
+	// KeyDataStart 1) have NO input-type byte: rep[1] IS key 0's
+	// state, so this branch must not run for them or key 0 can
+	// never register (B2). Their handling below is byte-for-byte
+	// the v2.2.0 behaviour.
+	if d.hw.Gen == 2 && len(rep) >= 2 && rep[1] != 0x00 {
+		if d.hw.DialCount > 0 {
+			for _, ev := range parseDialReport(rep) {
+				d.dispatchDial(ev)
+			}
+		}
 		return
 	}
 	start := d.hw.KeyDataStart
@@ -308,7 +349,50 @@ func (d *deckT) repaint(s *Settings, activeKey int) (res map[string]any) {
 			return map[string]any{"ok": false, "error": err.Error()}
 		}
 	}
+	// v2.3.0: the Plus LCD strip rides every repaint (startup,
+	// settings saves — which cover assignment and camera changes).
+	// A strip failure is logged but does not fail the key repaint:
+	// the keys are the primary surface.
+	if d.hw.LcdWidth > 0 {
+		if err := d.fillLcd(renderStripImage(s, dialEngineProd.fineSnapshot())); err != nil {
+			logf("[deck] LCD strip repaint failed: %v", err)
+		}
+	}
 	return map[string]any{"ok": true}
+}
+
+// fillLcd writes one full LCD strip image (Plus only) using the
+// packets built by lcdStripPackets (dials.go).
+func (d *deckT) fillLcd(img image.Image) error {
+	if d.transport == nil || d.hw.LcdWidth == 0 {
+		return nil
+	}
+	for _, pkt := range lcdStripPackets(img) {
+		if err := d.transport.Write(pkt); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// repaintStrip redraws only the LCD strip from the CURRENT global
+// settings — used when a dial's fine-mode indicator flips, which is
+// not a full settings change. No-op on decks without a strip.
+func (d *deckT) repaintStrip() {
+	if d.transport == nil || d.hw.LcdWidth == 0 {
+		return
+	}
+	stateMu.Lock()
+	s := settings
+	stateMu.Unlock()
+	if s == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.fillLcd(renderStripImage(s, dialEngineProd.fineSnapshot())); err != nil {
+		logf("[deck] LCD strip repaint failed: %v", err)
+	}
 }
 
 // pacing guard for fast decks: tiny settle between full repaints.

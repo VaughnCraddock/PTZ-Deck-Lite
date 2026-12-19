@@ -21,7 +21,7 @@ var editorModels = map[string]EditorModel{
 	"mini":     {ID: "mini", Name: "Stream Deck Mini (6 keys)", Columns: 3, Rows: 2, KeyCount: 6, IconSize: 80},
 	"original": {ID: "original", Name: "Stream Deck Original / MK.2 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 72},
 	"xl":       {ID: "xl", Name: "Stream Deck XL (32 keys)", Columns: 8, Rows: 4, KeyCount: 32, IconSize: 96},
-	"plus":     {ID: "plus", Name: "Stream Deck + (8 keys, dials unused)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 120},
+	"plus":     {ID: "plus", Name: "Stream Deck + (8 keys, 4 dials + touch strip)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 120},
 	"neo":      {ID: "neo", Name: "Stream Deck Neo (8 keys)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 96},
 }
 
@@ -39,6 +39,12 @@ type HwModel struct {
 	KeyCount     int
 	IconSize     int
 	KeyDataStart int // byte offset of key states within the input report
+	// DialCount / strip size (v2.3.0): only the Plus has encoders
+	// and an LCD strip today (800x100, one segment — definitions.js
+	// in the Node library). Zero means "no dials, no strip".
+	DialCount int
+	LcdWidth  int
+	LcdHeight int
 }
 
 var hwModels = map[uint16]HwModel{
@@ -51,7 +57,7 @@ var hwModels = map[uint16]HwModel{
 	0x006d: {Name: "Stream Deck", Gen: 2, KeyCount: 15, IconSize: 72, KeyDataStart: 4},
 	0x0080: {Name: "Stream Deck MK.2", Gen: 2, KeyCount: 15, IconSize: 72, KeyDataStart: 4},
 	0x00a5: {Name: "Stream Deck MK.2 (Scissor)", Gen: 2, KeyCount: 15, IconSize: 72, KeyDataStart: 4},
-	0x0084: {Name: "Stream Deck +", Gen: 2, KeyCount: 8, IconSize: 120, KeyDataStart: 4},
+	0x0084: {Name: "Stream Deck +", Gen: 2, KeyCount: 8, IconSize: 120, KeyDataStart: 4, DialCount: 4, LcdWidth: 800, LcdHeight: 100},
 	0x009a: {Name: "Stream Deck Neo", Gen: 2, KeyCount: 8, IconSize: 96, KeyDataStart: 4},
 }
 
