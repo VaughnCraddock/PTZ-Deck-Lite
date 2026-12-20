@@ -6,9 +6,9 @@ v2.4.0 the deliverable is just **one file**: `PTZ-Deck-Lite.exe`. Settings
 live in the user's AppData folder (`%LOCALAPPDATA%\PTZ Deck Lite\settings.json`),
 so the exe can sit in a read-only install folder (Microsoft Store preparation);
 a `settings.json` beside the exe from an older version is migrated to AppData
-automatically on first run, and the old file is left in place. No Node.js, no
-npm, no runtime folder, no first-run downloads — copy the exe to any Windows
-10+ 64-bit PC and double-click it. It opens the editor in the browser itself.
+automatically on first run, and the old file is left in place. Double-click the
+exe to open the Wails desktop dashboard. The Windows desktop UI uses the
+Microsoft Edge WebView2 Runtime. The executable includes all editor assets.
 
 ## The web page (v2.0.0)
 
@@ -31,44 +31,33 @@ New in v2: the ONVIF driver (`onvif.go`), the protocol-aware scanner
 (`preview.go`: HTTP snapshot/MJPEG proxying and an RTSP → fragmented
 MP4 gateway the page plays with MSE; stream credentials are used
 server-side only). The exe embeds the concept-3 icon + version info
-from `rsrc_windows_amd64.syso` (regenerate with goversioninfo from
-`versioninfo.json` + `assets/icons/ptz-deck-lite.ico`).
+from `cmd/desktop/rsrc_windows_amd64.syso` (regenerate with goversioninfo from
+`cmd/desktop/versioninfo.json` + `assets/icons/ptz-deck-lite.ico`).
 
-## What's inside (all commented — the code doubles as Go study material)
+## Source layout
 
-| File | Job |
+| Directory | Contents |
 |---|---|
-| `main.go` | Startup wiring: settings → deck → web server (file header = full tour) |
-| `conflicts.go` | Startup conflict check (v2.6.0): before any device opens, scan for other control apps (Stream Deck software, Companion, ...) that would fight this one for the equipment; `_windows`/`_other` halves do the scan, prompts and app closing |
-| `server.go` | The `/api/*` JSON API — identical paths/shapes to the Node server |
-| `settings.go` | settings.json format, defaults, migration |
-| `models.go` | Editor grids + USB hardware IDs (from the Elgato core library) |
-| `render.go` | Button picture renderer; fonts embedded via `//go:embed` |
-| `deck.go` | Stream Deck protocol per generation (JPEG Gen2 / BMP Mini+original, brightness, key input) |
-| `hid_windows.go` | Windows HID via SetupAPI + hid.dll syscalls — **pure Go, no CGo** |
-| `hid_other.go` | Non-Windows stub → simulation mode |
-| `drivers.go` | Dispatcher + PTZOptics HTTP driver |
-| `visca.go` | VISCA serial packets (byte-identical to Node) |
-| `serial.go` | Shared serial manager (ports stay open; Arduino reboot wait) |
-| `serialcmd.go` | Generic serial device buttons (mic stand FWD/REV/STOP) |
-| `osc.go` | OBSBOT OSC-over-UDP driver |
-| `uvc.go` | UVC driver (Linux v4l2-ctl / command template) |
-| `scanner.go` | Subnet camera scanner (64 goroutines) |
-| `numpad.go` | Number Pad Mode (v2.5.0): scan-code key table, capture decisions, dispatch — see NUMPAD-DESIGN.md |
-| `numpad_windows.go` | The Windows keyboard hook (WH_KEYBOARD_LL) + on-screen assistant window |
-| `numpad_other.go` | Non-Windows stub — the mode reports itself unavailable |
-| `main_test.go` | Protocol/render/settings test suite (`go test ./...`) |
+| `cmd/desktop/` | Wails window, desktop dashboard assets in `ui/`, and Windows executable resources |
+| `cmd/server/` | Foreground server entry point |
+| `internal/api/` | HTTP routes, request checks, public settings responses and the PWA manifest |
+| `internal/services/` | Shared startup, device drivers, tray integration and handlers that operate on live equipment |
+| `internal/models/` | Settings types and defaults, editor grids and Stream Deck hardware definitions |
+| `internal/database/` | JSON settings storage, legacy file migration and atomic writes |
+| `frontend/src/` | Browser editor HTML, CSS and JavaScript |
+| `frontend/components/` | Editor components, including the number-pad grid |
+| `assets/` | Application icons and design artwork |
 
 ## System tray (Windows)
 
 The Windows build has no console window — it runs as a tray app.
 When it's running you'll see a small camera-lens icon in the system
 tray by the clock, with the tooltip "PTZ Deck Lite". The app keeps
-running in the background when you close the settings browser tab;
+running in the background when you close the desktop window;
 the icon is how you reach it:
 
 - **Double-click the icon** (or right-click → **Open settings**) —
-  reopens the settings page at http://localhost:8088.
+  restores the desktop window and opens Settings.
 - **Right-click → Restart** — relaunches the app (handy after
   plugging in a Stream Deck) and shuts the old copy down.
 - **Right-click → Quit** — stops the web server and the deck
@@ -86,16 +75,42 @@ an uploaded button picture is stored **inside** settings.json as base64
 deliverable at just the exe. If a Node-edition `images/` folder sits next to the exe at first
 run, its pictures are folded into settings.json automatically, once.
 
-## Build
+## Run and build
+
+From the repository root, use Go 1.27 or later.
 
 ```sh
-export PATH=~/workspace/tools/go/bin:$PATH   # Go 1.27.3 (official tarball, hash-verified)
-go test ./...
-CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -ldflags '-s -w' -o PTZ-Deck-Lite.exe .
+go run ./cmd/desktop
 ```
 
-Windows cross-compiles from Linux because every dependency is pure Go
-(`go.bug.st/serial`, `golang.org/x/image`, `golang.org/x/sys`).
+For a foreground controller, run `go run ./cmd/server` and open the URL
+printed in the console (default `http://localhost:8088`). Ctrl+C shuts it
+down. Both commands use the same settings, devices, editor and single-instance
+guard. The desktop command opens a Wails window with a camera monitor, equipment
+status, live control deck and settings editor. The browser dashboard remains
+available on the configured web port.
+The server exits if another instance or a startup conflict needs an operator's
+decision.
+
+```sh
+go test ./...
+go build -o ptz-deck-server ./cmd/server
+```
+
+Build the Windows desktop executable in PowerShell on 64-bit Windows:
+
+```powershell
+go build -tags production -ldflags "-s -w -H windowsgui" -o PTZ-Deck-Lite.exe ./cmd/desktop
+```
+
+To cross-compile the same executable from Linux:
+
+```sh
+CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -tags production -ldflags '-s -w -H windowsgui' -o PTZ-Deck-Lite.exe ./cmd/desktop
+```
+
+The executable embeds the editor, fonts and icons. Building the frontend
+requires only the Go build command.
 
 ## Verification status (2026-10-22)
 

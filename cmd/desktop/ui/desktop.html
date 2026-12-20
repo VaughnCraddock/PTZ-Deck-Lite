@@ -1,0 +1,55 @@
+{{define "desktopHead"}}
+<link rel="stylesheet" href="/ui/desktop.css">
+<script src="/ui/desktop.js" defer></script>
+{{end}}
+
+{{define "navigation"}}
+<aside class="rail">
+  <div class="brand"><img src="/icon-192.png" alt="" width="38" height="38"><strong>PTZ Deck Lite</strong></div>
+  <nav id="viewNav" aria-label="Workspace">
+    <button type="button" data-view="dashboard" class="viewbtn active" aria-current="page"><span aria-hidden="true">◧</span>Dashboard</button>
+    <button type="button" data-view="buttons" class="viewbtn"><span aria-hidden="true">⠿</span>Control deck</button>
+    <button type="button" data-view="settings" class="viewbtn"><span aria-hidden="true">⚙</span>Settings</button>
+  </nav>
+  <span id="dashVersion" class="rail-version"></span>
+</aside>
+{{end}}
+
+{{define "dashboard"}}
+<header class="page-head"><h1>Dashboard</h1><span id="deckMode" class="mode">Connecting…</span></header>
+<div class="overview">
+  <section class="panel monitor" aria-labelledby="monitorTitle">
+    <header><h2 id="monitorTitle">Camera monitor</h2><span id="cameraName"></span></header>
+    <div class="screen">
+      <div class="reticle" aria-hidden="true">+</div>
+      <video id="dashVideo" muted autoplay playsinline style="display:none"></video>
+      <img id="dashSnap" alt="Camera preview" style="display:none">
+    </div>
+    <p class="caption" id="previewMsg">Checking preview…</p>
+  </section>
+  <section class="panel equipment" aria-labelledby="equipmentTitle">
+    <header><h2 id="equipmentTitle">Equipment</h2></header>
+    <dl>
+      <div><dt>Camera connection</dt><dd id="cameraConnection">Checking…</dd></div>
+      <div><dt>Stream Deck</dt><dd id="deckConnection">Checking…</dd></div>
+      <div><dt>ATEM switcher</dt><dd id="switcherConnection">Checking…</dd></div>
+    </dl>
+  </section>
+</div>
+<section class="panel deck-panel">
+  <header><h2>Control deck</h2><button id="expandDeck" type="button">Open deck <span aria-hidden="true">↗</span></button></header>
+  <div id="dashGrid" class="livegrid"></div>
+</section>
+<details class="panel disclosure">
+  <summary>Connection details</summary>
+  <p id="dashStatus">Checking equipment…</p>
+  <div id="statusCards"></div>
+</details>
+<details class="panel disclosure">
+  <summary>Network remote</summary>
+  <p id="dashNet">Checking network…</p>
+  <p id="dashQrWrap" style="display:none"><img id="dashQr" alt="QR code for the network remote" width="144" height="144"></p>
+</details>
+{{end}}
+{{define "buttonsHeading"}}<header class="page-head"><h1>Control deck</h1></header>{{end}}
+{{define "settingsTitle"}}Settings{{end}}
