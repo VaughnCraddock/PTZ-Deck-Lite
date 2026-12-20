@@ -226,26 +226,33 @@
   <b>Close the official Elgato Stream Deck software</b> — both programs can't own the deck at the same time.</p>
 </fieldset>
 
-<h2>Buttons — click one to edit it</h2>
-<div id="grid"></div>
+<section class="button-workspace" aria-labelledby="layoutTitle">
+  <header class="layout-heading">
+    <div>
+      <h2 id="layoutTitle">Button layout</h2>
+      <p>Select a key to edit its appearance and action.</p>
+    </div>
+    <span id="layoutModel"></span>
+  </header>
+  <div id="grid" role="group" aria-label="Deck keys"></div>
 
 <fieldset id="editor">
   <legend>Editing button <span id="edKey">–</span></legend>
 
-  <p>Quick-pick a standard control for this button:</p>
-  <div id="quickPick"></div>
+  <h3 id="quickPickTitle">Quick actions</h3>
+  <div id="quickPick" role="group" aria-labelledby="quickPickTitle"></div>
 
   <table>
-    <tr><td>Label (text overlay)</td><td><input id="bLabel" size="28" placeholder="e.g. Lectern"></td></tr>
-    <tr><td>Symbol (big character)</td><td><input id="bSymbol" size="4" placeholder="▲ ▶ + ⌂"> <span class="note">Shown big in the middle — arrows etc.</span></td></tr>
-    <tr><td>Background color</td><td><input id="bColor" type="color"> Text color <input id="bTextColor" type="color"></td></tr>
-    <tr><td>Picture</td><td>
+    <tr><td><label for="bLabel">Button label</label></td><td><input id="bLabel" size="28" placeholder="e.g. Lectern"></td></tr>
+    <tr><td><label for="bSymbol">Symbol</label></td><td><input id="bSymbol" size="4" placeholder="▲ ▶ + ⌂"> <span class="note">Shown in the center of the key.</span></td></tr>
+    <tr><td><label for="bColor">Background color</label></td><td><input id="bColor" type="color"> <label for="bTextColor">Text color</label> <input id="bTextColor" type="color"></td></tr>
+    <tr><td><label for="bImageFile">Picture</label></td><td>
       <input id="bImageFile" type="file" accept="image/*">
       <button id="removeImage">Remove picture</button>
       <span id="imageName" class="note"></span>
       <div><img id="bPreview" width="96" height="96" alt="button preview"></div>
     </td></tr>
-    <tr><td>Action</td><td>
+    <tr><td><label for="bActionType">Action</label></td><td>
       <select id="bActionType">
         <option value="none">— Nothing —</option>
         <option value="preset-recall">Preset: Recall (go to saved shot in camera)</option>
@@ -342,7 +349,7 @@
     <button id="applyBtn">Apply to this button</button>
     <button id="testBtn">Test this button (fires the camera now)</button>
     <button id="clearBtn">Clear this button</button>
-    <span id="edMsg"></span>
+    <span id="edMsg" role="status"></span>
   </p>
 </fieldset>
 
@@ -421,6 +428,7 @@
   presses and swipes on it do whatever you choose for them above — and nothing at all until you choose.
   The strip shows each dial's job — or “Not set” — above it.</p>
 </fieldset>
+</section>
 
 <fieldset>
   <legend>Backup</legend>

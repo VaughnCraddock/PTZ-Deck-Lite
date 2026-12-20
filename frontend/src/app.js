@@ -48,14 +48,31 @@ async function api(path, body) {
 function renderGrid() {
   const model = models[settings.deckModel];
   const grid = $('grid');
-  grid.style.gridTemplateColumns = `repeat(${model.columns}, 1fr)`;
+  $('layoutModel').textContent = model.name.split(' (')[0];
+  grid.style.setProperty('--key-columns', model.columns);
   grid.innerHTML = '';
   for (let k = 0; k < model.keyCount; k++) {
     const b = getButton(k);
-    const cell = document.createElement('div');
-    cell.className = 'cell' + (k === selected ? ' selected' : '') + (status.lastPressed === k ? ' active' : '');
-    cell.innerHTML = `<img src="/api/preview/${k}?v=${previewVer}" alt=""><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}${b.action.type.startsWith('preset') ? ' ' + (b.action.preset ?? '') : ''}${(b.action.type === 'atem-program' || b.action.type === 'atem-preview') ? ' ' + (b.action.atemInput ?? 1) : ''}${b.action.type === 'position-recall' ? ' (' + (b.action.posPan ?? 0) + ',' + (b.action.posTilt ?? 0) + ',' + (b.action.posZoom ?? 0) + ')' : ''}</div>`;
-    cell.onclick = () => { selected = k; editKind = 'deck'; renderGrid(); renderNumPadGrid(); renderEditor(); };
+    const cell = document.createElement('button');
+    cell.type = 'button';
+    cell.className = 'layout-key';
+    cell.classList.toggle('last-pressed', status.lastPressed === k);
+    cell.setAttribute('aria-pressed', String(editKind === 'deck' && k === selected));
+    const a = b.action;
+    let action = ACTION_LABEL[a.type] || '';
+    if (a.type.startsWith('preset')) action += ' ' + (a.preset ?? '');
+    if (a.type === 'atem-program' || a.type === 'atem-preview') action += ' ' + (a.atemInput ?? 1);
+    if (a.type === 'position-recall') action += ` (${a.posPan ?? 0},${a.posTilt ?? 0},${a.posZoom ?? 0})`;
+    cell.innerHTML = `<span class="key-index">#${k + 1}</span>
+      <img src="/api/preview/${k}?v=${previewVer}" alt="">
+      <strong>${esc(b.label || 'Blank key')}</strong><span class="key-action">${esc(action)}</span>`;
+    cell.onclick = () => {
+      selected = k;
+      editKind = 'deck';
+      for (const key of grid.children) key.setAttribute('aria-pressed', String(key === cell));
+      renderNumPadGrid();
+      renderEditor();
+    };
     grid.appendChild(cell);
   }
 }
