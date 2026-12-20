@@ -37,50 +37,26 @@ var fontRegularTTF []byte
 //go:embed fonts/DejaVuSans-Bold.ttf
 var fontBoldTTF []byte
 
+// The parsed fonts can be shared. Each render needs its own face because
+// the face keeps mutable glyph buffers used while drawing.
 var (
-	faceCache = map[string]font.Face{}
+	regularFont, _ = opentype.Parse(fontRegularTTF)
+	boldFont, _    = opentype.Parse(fontBoldTTF)
 )
 
 func faceFor(bold bool, size float64) font.Face {
-	key := "r"
-	ttf := fontRegularTTF
+	parsed := regularFont
 	if bold {
-		key = "b"
-		ttf = fontBoldTTF
+		parsed = boldFont
 	}
-	key += "-" + itoa(int(size*10))
-	if f, ok := faceCache[key]; ok {
-		return f
-	}
-	parsed, err := opentype.Parse(ttf)
-	if err != nil {
+	if parsed == nil {
 		return nil
 	}
 	f, err := opentype.NewFace(parsed, &opentype.FaceOptions{Size: size, DPI: 72, Hinting: font.HintingFull})
 	if err != nil {
 		return nil
 	}
-	faceCache[key] = f
 	return f
-}
-
-func itoa(i int) string {
-	if i == 0 {
-		return "0"
-	}
-	neg := i < 0
-	if neg {
-		i = -i
-	}
-	var b []byte
-	for i > 0 {
-		b = append([]byte{byte('0' + i%10)}, b...)
-		i /= 10
-	}
-	if neg {
-		b = append([]byte{'-'}, b...)
-	}
-	return string(b)
 }
 
 func encodeBase64(raw []byte) string { return base64.StdEncoding.EncodeToString(raw) }

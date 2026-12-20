@@ -218,12 +218,14 @@ type stopReq struct {
 }
 
 type dialEngine struct {
-	mu     sync.Mutex
-	now    func() time.Time
-	camera func(a *models.Action, phase string) ActionResult
-	serial func(text string) error // one podium line, no EOL (sender adds it)
-	config func() (models.SerialDevice, []models.DialConfig, models.StripGestures)
-	strip  func() // repaint the LCD strip (fine-mode indicator changed)
+	// Finish in-flight hardware events and pulse ticks before reassigning a dial.
+	assignmentMu sync.RWMutex
+	mu           sync.Mutex
+	now          func() time.Time
+	camera       func(a *models.Action, phase string) ActionResult
+	serial       func(text string) error // one podium line, no EOL (sender adds it)
+	config       func() (models.SerialDevice, []models.DialConfig, models.StripGestures)
+	strip        func() // repaint the LCD strip (fine-mode indicator changed)
 
 	states [models.DialCount]dialState
 	press  [models.DialCount]bool
@@ -329,6 +331,8 @@ func stripSegmentFor(x, y int) int {
 // and unassigned gestures are checked first and are fully inert
 // (Vaughn, 2026-12-13: no defaults for dials OR gestures).
 func (e *dialEngine) handleEvent(ev dialEvent) {
+	e.assignmentMu.RLock()
+	defer e.assignmentMu.RUnlock()
 	switch ev.Kind {
 	case dialEvLCDShort, dialEvLCDLong, dialEvLCDSwipe:
 		e.handleGesture(ev)
@@ -667,6 +671,8 @@ func (e *dialEngine) StopAll(reason string) {
 // Called every dialTickEvery by the production ticker; tests call
 // it directly with fake times.
 func (e *dialEngine) Tick(now time.Time) {
+	e.assignmentMu.RLock()
+	defer e.assignmentMu.RUnlock()
 	e.mu.Lock()
 	var stops []stopReq
 	podiumStop := false

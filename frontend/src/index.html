@@ -164,82 +164,6 @@
   <p class="note">Two ways to reach a Blackmagic ATEM (Mini / Mini Pro / Extreme). <b>Ethernet (recommended):</b> plug an Ethernet cable from the ATEM into the hall switch — the USB cable can stay plugged in for the webcam feed at the same time. Give the ATEM a fixed address if you can (set once in Blackmagic's Switcher Utility over USB, or reserve its address on the router); if its address ever changes, the scanner below can find it again. <b>USB (experimental):</b> for an ATEM plugged into this PC by its USB-C cable and not on the network. USB needs a one-time driver change on this PC — the ATEM's control interface must be pointed at the WinUSB driver with the free Zadig tool — and after that change ATEM Software Control can no longer use that interface (until the driver is changed back), and it must be closed while PTZ Deck Lite is using USB. The IP and Port fields do not apply to USB. Once this is on, give any button below an <b>“Switcher (ATEM)”</b> action — one button takes Camera (input 1) to air, another takes Media (input 2), mixed freely with the camera buttons, and the button lights red while its input is live. The ATEM itself can stay hidden in the rack.</p>
 </fieldset>
 
-<fieldset id="dialPanel">
-  <legend>Stream Deck + dials (optional)</legend>
-  <label>Dial 1
-    <select id="dialFn0">
-      <option value="unused">Not set — dial does nothing</option>
-      <option value="pan">Pan (left / right)</option>
-      <option value="tilt">Tilt (up / down)</option>
-      <option value="zoom">Zoom (in / out)</option>
-      <option value="podium">Podium stand (raise / lower)</option>
-    </select>
-  </label>
-  <label>Dial 2
-    <select id="dialFn1">
-      <option value="unused">Not set — dial does nothing</option>
-      <option value="pan">Pan (left / right)</option>
-      <option value="tilt">Tilt (up / down)</option>
-      <option value="zoom">Zoom (in / out)</option>
-      <option value="podium">Podium stand (raise / lower)</option>
-    </select>
-  </label>
-  <label>Dial 3
-    <select id="dialFn2">
-      <option value="unused">Not set — dial does nothing</option>
-      <option value="pan">Pan (left / right)</option>
-      <option value="tilt">Tilt (up / down)</option>
-      <option value="zoom">Zoom (in / out)</option>
-      <option value="podium">Podium stand (raise / lower)</option>
-    </select>
-  </label>
-  <label>Dial 4
-    <select id="dialFn3">
-      <option value="unused">Not set — dial does nothing</option>
-      <option value="pan">Pan (left / right)</option>
-      <option value="tilt">Tilt (up / down)</option>
-      <option value="zoom">Zoom (in / out)</option>
-      <option value="podium">Podium stand (raise / lower)</option>
-    </select>
-  </label>
-  <label>Strip tap
-    <select id="stripTap">
-      <option value="unused">Not set — tap does nothing</option>
-      <option value="press-dial">Act like pressing the dial under the tap</option>
-      <option value="stop-all">Stop everything (camera + stand)</option>
-    </select>
-  </label>
-  <label>Strip long press
-    <select id="stripLongPress">
-      <option value="unused">Not set — long press does nothing</option>
-      <option value="press-dial">Act like pressing the dial under the press</option>
-      <option value="stop-all">Stop everything (camera + stand)</option>
-    </select>
-  </label>
-  <label>Strip swipe left
-    <select id="stripSwipeLeft">
-      <option value="unused">Not set — swipe does nothing</option>
-      <option value="stop-all">Stop everything (camera + stand)</option>
-      <option value="fine-all">Switch fine mode on/off for all dials</option>
-    </select>
-  </label>
-  <label>Strip swipe right
-    <select id="stripSwipeRight">
-      <option value="unused">Not set — swipe does nothing</option>
-      <option value="stop-all">Stop everything (camera + stand)</option>
-      <option value="fine-all">Switch fine mode on/off for all dials</option>
-    </select>
-  </label>
-  <p class="note">Only a <b>Stream Deck +</b> has dials; on every other deck this panel does nothing.
-  Every dial starts <b>Not set</b> and does nothing until you choose what it controls here — your choices
-  are saved with the rest of the settings. Turning a dial moves the camera (or raises/lowers the podium
-  stand) for as long as you keep turning, faster when you turn faster; the camera stops by itself a moment
-  after you stop turning. Pressing a dial stops it at once and switches that dial between normal and
-  <b>fine</b> (slow, precise) movement. The strip above the dials is also a touch screen: taps, long
-  presses and swipes on it do whatever you choose for them above — and nothing at all until you choose.
-  The strip shows each dial's job — or “Not set” — above it.</p>
-</fieldset>
-
 <fieldset id="numPadPanel">
   <legend>Number pad (optional)</legend>
   <label><input id="npEnabled" type="checkbox"> Number Pad Mode — use the number pad as a control surface</label>
@@ -420,6 +344,82 @@
     <button id="clearBtn">Clear this button</button>
     <span id="edMsg"></span>
   </p>
+</fieldset>
+
+<fieldset id="dialPanel" hidden>
+  <legend>Stream Deck + dials (optional)</legend>
+  <label>Dial 1
+    <select id="dialFn0" name="0">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Dial 2
+    <select id="dialFn1" name="1">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Dial 3
+    <select id="dialFn2" name="2">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Dial 4
+    <select id="dialFn3" name="3">
+      <option value="unused">Not set — dial does nothing</option>
+      <option value="pan">Pan (left / right)</option>
+      <option value="tilt">Tilt (up / down)</option>
+      <option value="zoom">Zoom (in / out)</option>
+      <option value="podium">Podium stand (raise / lower)</option>
+    </select>
+  </label>
+  <label>Strip tap
+    <select id="stripTap" name="tap">
+      <option value="unused">Not set — tap does nothing</option>
+      <option value="press-dial">Act like pressing the dial under the tap</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+    </select>
+  </label>
+  <label>Strip long press
+    <select id="stripLongPress" name="longPress">
+      <option value="unused">Not set — long press does nothing</option>
+      <option value="press-dial">Act like pressing the dial under the press</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+    </select>
+  </label>
+  <label>Strip swipe left
+    <select id="stripSwipeLeft" name="swipeLeft">
+      <option value="unused">Not set — swipe does nothing</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+      <option value="fine-all">Switch fine mode on/off for all dials</option>
+    </select>
+  </label>
+  <label>Strip swipe right
+    <select id="stripSwipeRight" name="swipeRight">
+      <option value="unused">Not set — swipe does nothing</option>
+      <option value="stop-all">Stop everything (camera + stand)</option>
+      <option value="fine-all">Switch fine mode on/off for all dials</option>
+    </select>
+  </label>
+  <p id="dialSaveState" role="status"></p>
+  <p class="note">Dial and touch strip assignments apply as soon as you select them.
+  Turning a dial moves the camera (or raises/lowers the podium
+  stand) for as long as you keep turning, faster when you turn faster; the camera stops by itself a moment
+  after you stop turning. Pressing a dial stops it at once and switches that dial between normal and
+  <b>fine</b> (slow, precise) movement. The strip above the dials is also a touch screen: taps, long
+  presses and swipes on it do whatever you choose for them above — and nothing at all until you choose.
+  The strip shows each dial's job — or “Not set” — above it.</p>
 </fieldset>
 
 <fieldset>

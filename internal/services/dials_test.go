@@ -10,6 +10,7 @@ package services
 import (
 	"bytes"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"image/jpeg"
 	"os"
@@ -19,6 +20,55 @@ import (
 
 	"ptzdecklite/internal/models"
 )
+
+func TestLiveDialAssignment(t *testing.T) {
+	start := models.DefaultSettings()
+	start.Camera.Password = "keep-me"
+	defer swapSettings(t, start)()
+	h := routes()
+
+	for _, edit := range []struct{ control, action string }{
+		{"2", "zoom"}, {"0", "tilt"}, {"tap", "press-dial"},
+	} {
+		rec := postJSON(h, "/api/dials/"+edit.control, `{"action":"`+edit.action+`"}`, nil)
+		if rec.Code != 200 {
+			t.Fatalf("%s assignment: %d %s", edit.control, rec.Code, rec.Body.String())
+		}
+	}
+	check := func(s *models.Settings) {
+		t.Helper()
+		if s.DialFunction(2) != "zoom" || s.DialFunction(0) != "tilt" || s.Strip.Tap != "press-dial" ||
+			s.Camera.Password != "keep-me" || s.DeckModel != start.DeckModel {
+			t.Fatal("expected dial and strip edits to persist independently of the editor model and camera")
+		}
+	}
+	check(settings)
+	for _, invalid := range []string{"4", "swipeLeft"} {
+		if rec := postJSON(h, "/api/dials/"+invalid, `{"action":"press-dial"}`, nil); rec.Code != 400 {
+			t.Fatalf("invalid assignment to %q returned %d", invalid, rec.Code)
+		}
+	}
+	// A second editor saves its older form after the live dial edit.
+	raw, _ := json.Marshal(start)
+	var form map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &form); err != nil {
+		t.Fatal(err)
+	}
+	delete(form, "dials")
+	delete(form, "strip")
+	raw, _ = json.Marshal(form)
+	if rec := postJSON(h, "/api/settings", string(raw), nil); rec.Code != 200 {
+		t.Fatal(rec.Body.String())
+	}
+	check(settings)
+	check(store.LoadFile(store.Path))
+
+	store.Path = filepath.Join(store.Path, "cannot-write-here")
+	if rec := postJSON(h, "/api/dials/2", `{"action":"unused"}`, nil); rec.Code != 500 {
+		t.Fatalf("expected failed persistence to return 500, got %d", rec.Code)
+	}
+	check(settings)
+}
 
 // ---------- parsing fixtures ----------
 

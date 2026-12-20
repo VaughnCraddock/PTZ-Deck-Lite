@@ -380,16 +380,72 @@ func (controller) Status(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, 200, statusObj())
 }
 
+func setDialAssignment(next *models.Settings, control, action string) bool {
+	if index, err := strconv.Atoi(control); err == nil {
+		if index < 0 || index >= models.DialCount || !models.ValidDialFunction(action) {
+			return false
+		}
+		next.Dials = models.MigrateDials(next.Dials)
+		next.Dials[index].Function = action
+		return true
+	}
+	next.Strip = models.MigrateStripGestures(next.Strip)
+	switch control {
+	case "tap":
+		next.Strip.Tap = action
+	case "longPress":
+		next.Strip.LongPress = action
+	case "swipeLeft":
+		next.Strip.SwipeLeft = action
+	case "swipeRight":
+		next.Strip.SwipeRight = action
+	default:
+		return false
+	}
+	return next.Strip == models.MigrateStripGestures(next.Strip)
+}
+
+func (controller) DialAssignment(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Action string `json:"action"`
+	}
+	if err := json.Unmarshal(api.ReadBody(r), &body); err != nil {
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Invalid dial assignment"})
+		return
+	}
+	dialEngineProd.assignmentMu.Lock()
+	defer dialEngineProd.assignmentMu.Unlock()
+	stateMu.Lock()
+	next := *settings
+	if !setDialAssignment(&next, r.PathValue("control"), body.Action) {
+		stateMu.Unlock()
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Unsupported dial or strip assignment"})
+		return
+	}
+	if err := store.Save(&next); err != nil {
+		stateMu.Unlock()
+		api.WriteJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	settings = &next
+	stateMu.Unlock()
+	dialEngineProd.StopAll("dial assignment changed")
+	deck.repaintStrip()
+	api.WriteJSON(w, 200, map[string]any{"ok": true})
+}
+
 func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
-	var next models.Settings
-	if err := json.Unmarshal(api.ReadBody(r), &next); err != nil {
+	var body struct {
+		models.Settings
+		Strip *models.StripGestures `json:"strip"`
+	}
+	if err := json.Unmarshal(api.ReadBody(r), &body); err != nil {
 		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Invalid settings object"})
 		return
 	}
+	next := body.Settings
 	next.Camera = models.MigrateCamera(next.Camera)
 	next.Switcher = models.MigrateSwitcher(next.Switcher)
-	next.Dials = models.MigrateDials(next.Dials)
-	next.Strip = models.MigrateStripGestures(next.Strip)
 	next.NumPad = models.MigrateNumPad(next.NumPad)
 	// v2.3.0: a settings save can reassign dials or retarget the
 	// camera — stop all dial motion BEFORE the new config lands,
@@ -402,6 +458,18 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		next.DeckModel = "original"
 	}
 	stateMu.Lock()
+	// The editor saves dial assignments independently. Older clients may
+	// still explicitly send these fields as part of a full settings save.
+	if next.Dials == nil {
+		next.Dials = settings.Dials
+	}
+	next.Dials = models.MigrateDials(next.Dials)
+	if body.Strip == nil {
+		next.Strip = settings.Strip
+	} else {
+		next.Strip = *body.Strip
+	}
+	next.Strip = models.MigrateStripGestures(next.Strip)
 	// Preserve stored picture data across a full-settings save: the
 	// editor page works from a snapshot taken before any upload, so its
 	// save would otherwise wipe the ImageData an upload just stored
@@ -435,10 +503,14 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if err := store.Save(&next); err != nil {
+		stateMu.Unlock()
+		api.WriteJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	settings = &next
 	s := settings
 	stateMu.Unlock()
-	_ = store.Save(s)
 	configureAtem()
 	deck.repaint(s, lastPressed)
 	// v2.5.0: the save may have flipped Number Pad Mode or

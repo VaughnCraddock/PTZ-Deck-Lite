@@ -299,18 +299,14 @@ function collectSerialDevice() {
 }
 
 // ---- Stream Deck + dial assignments (v2.3.0) ----
-// Every dial starts "unused" (Not set) and stays that way until the
-// user picks a function here; the choices ride the normal settings
-// save and persist in settings.json.
-function collectDials() {
-  const out = [];
-  for (let i = 0; i < 4; i++) {
-    const sel = $('dialFn' + i);
-    out.push({ index: i, function: sel ? sel.value : 'unused' });
-  }
-  return out;
+let dialSave = Promise.resolve();
+
+function updateDialPanel() {
+  $('dialPanel').hidden = $('deckModel').value !== 'plus';
 }
+
 function applyDialsToForm() {
+  updateDialPanel();
   const dials = settings.dials || [];
   for (let i = 0; i < 4; i++) {
     const sel = $('dialFn' + i);
@@ -320,19 +316,30 @@ function applyDialsToForm() {
     if (![...sel.options].some(o => o.value === sel.value)) sel.value = 'unused';
   }
   applyStripToForm();
+  for (const select of $('dialPanel').querySelectorAll('select')) select.dataset.saved = select.value;
+  $('dialSaveState').textContent = '';
 }
 
-// Strip gesture assignments ride the same save; like the dials,
-// every gesture starts "unused" until the user picks an action.
-function collectStrip() {
-  const g = (id) => { const el = $(id); return el ? el.value : 'unused'; };
-  return {
-    tap: g('stripTap'),
-    longPress: g('stripLongPress'),
-    swipeLeft: g('stripSwipeLeft'),
-    swipeRight: g('stripSwipeRight'),
-  };
-}
+$('dialPanel').addEventListener('change', ({ target }) => {
+  if (target.tagName !== 'SELECT') return;
+  const action = target.value;
+  target.disabled = true;
+  dialSave = dialSave.then(async () => {
+    const message = $('dialSaveState');
+    message.textContent = 'Applying assignment…';
+    try {
+      const result = await api('/api/dials/' + target.name, { action });
+      if (!result.ok) throw new Error(result.error || 'Save failed');
+      target.dataset.saved = action;
+      message.textContent = 'Assignment saved.';
+    } catch (err) {
+      target.value = target.dataset.saved;
+      message.textContent = 'Could not save assignment: ' + err.message;
+    } finally {
+      target.disabled = false;
+    }
+  });
+});
 function applyStripToForm() {
   const s = settings.strip || {};
   const set = (id, v) => {
@@ -366,6 +373,7 @@ function applySerialDeviceToForm() {
 // never overwrite a stored password with a blank.
 let editorSettingsLoaded = false;
 async function loadEditorSettings() {
+  await dialSave;
   const data = await api('/api/editor-settings');
   if (!data || !data.settings) return false;
   settings = data.settings;
@@ -408,12 +416,13 @@ async function saveAll() {
   settings.camera = collectCamera();
   settings.serialDevice = collectSerialDevice();
   settings.switcher = collectSwitcher();
-  settings.dials = collectDials();
-  settings.strip = collectStrip();
   settings.deckModel = $('deckModel').value;
   settings.brightness = parseInt($('brightness').value, 10);
   settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
-  const r = await api('/api/settings', settings);
+  // Dial and strip selections are persisted individually, including edits
+  // from other windows. A general save must preserve those live assignments.
+  const { dials, strip, ...formSettings } = settings;
+  const r = await api('/api/settings', formSettings);
   previewVer++;
   $('status').textContent = r.ok ? 'Saved ✔ — deck repainted.' : ('Save failed: ' + r.error);
   renderGrid(); renderNumPadGrid(); renderEditor(); renderLiveGrids();
@@ -568,6 +577,7 @@ async function init() {
   const sel = $('deckModel');
   sel.innerHTML = Object.values(models).map(m => `<option value="${m.id}">${m.name}</option>`).join('');
   sel.value = settings.deckModel;
+  applyDialsToForm();
   applyCameraToForm();
   applySwitcherToForm();
   loadPorts(); loadUvcDevices();
@@ -606,7 +616,7 @@ async function init() {
   setInterval(refreshStatus, 5000);
 }
 
-$('deckModel').onchange = () => { settings.deckModel = $('deckModel').value; renderGrid(); };
+$('deckModel').onchange = () => { settings.deckModel = $('deckModel').value; updateDialPanel(); renderGrid(); };
 $('brightness').oninput = () => { $('brightnessVal').textContent = $('brightness').value + '%'; };
 $('bActionType').onchange = updateActionRows;
 $('bWinAppA').onchange = updateActionRows;
