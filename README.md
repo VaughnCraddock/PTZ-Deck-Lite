@@ -1,14 +1,33 @@
 # PTZ Deck Lite — Go Edition
 
+## Windows quick start
+
+PTZ Deck Lite runs as a native Windows x64 application. Its Wails desktop window
+requires the Microsoft Edge WebView2 Runtime. Go is only needed to build or
+debug the app.
+
+1. **Launch the dashboard.** Double-click `PTZ-Deck-Lite.exe` to start the
+   controller and open its dashboard. A local build is in `build\PTZ-Deck-Lite.exe`.
+2. **Start automatically at sign-in (optional).** Launch the executable from the
+   folder where you plan to keep it. In **Settings**, enable **Start on login**.
+   At your next Windows sign-in, the controller starts in the system tray.
+3. **Reopen or quit.** Closing the window leaves the controller running.
+   Double-click its tray icon by the clock to reopen it. To stop the controller,
+   right-click the icon and choose **Quit**.
+
+To run from source in VS Code, select **PTZ Deck Lite (desktop)** and press
+**F5**. For build commands, see the [desktop build guide](cmd/desktop/BUILD.md).
+
+## About
+
 A single-binary port of PTZ Deck Lite (the Node.js app in `~/workspace/ptz-deck-lite`).
 Built 2026-10-22 at Vaughn's direction, to his **2-file rule** — and since
 v2.4.0 the deliverable is just **one file**: `PTZ-Deck-Lite.exe`. Settings
 live in the user's AppData folder (`%LOCALAPPDATA%\PTZ Deck Lite\settings.json`),
 so the exe can sit in a read-only install folder (Microsoft Store preparation);
 a `settings.json` beside the exe from an older version is migrated to AppData
-automatically on first run, and the old file is left in place. Double-click the
-exe to open the Wails desktop dashboard. The Windows desktop UI uses the
-Microsoft Edge WebView2 Runtime. The executable includes all editor assets.
+automatically on first run, and the old file is left in place. The executable
+includes all editor assets.
 
 ## The web page (v2.0.0)
 
