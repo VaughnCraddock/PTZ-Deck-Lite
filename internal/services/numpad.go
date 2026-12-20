@@ -574,16 +574,21 @@ func (c *numPadController) AnyDown() bool {
 func handleNumPadKey(idx int, phase string) ActionResult {
 	stateMu.Lock()
 	s := settings
+	cam, device, switcher := s.Camera, s.SerialDevice, s.Switcher
+	b := *s.NumPadButton(idx)
+	if b.Action != nil {
+		action := *b.Action
+		b.Action = &action
+	}
 	stateMu.Unlock()
-	b := s.NumPadButton(idx)
 	atype := "none"
 	if b.Action != nil && b.Action.Type != "" {
 		atype = b.Action.Type
 	}
 	logf("[numpad] %s %s (numpad) — label=%q action=%s", padKeyName(idx), strings.ToUpper(phase), b.Label, atype)
 	ctx := &actionCtx{
-		serialDevice: s.SerialDevice,
-		switcher:     s.Switcher,
+		serialDevice: device,
+		switcher:     switcher,
 		savePosition: func(pos map[string]int) {
 			stateMu.Lock()
 			defer stateMu.Unlock()
@@ -598,16 +603,16 @@ func handleNumPadKey(idx int, phase string) ActionResult {
 			logf("[camera] Position saved onto number-pad key %s: pan=%d tilt=%d zoom=%d", padKeyName(idx), p, t, z)
 		},
 	}
-	result := runCameraAction(s.Camera, b.Action, phase, ctx)
+	result := runCameraAction(cam, b.Action, phase, ctx)
 	outcome := "OK"
 	if result.Skipped {
 		outcome = "SKIPPED (nothing sent)"
 	} else if !result.OK {
 		outcome = "FAIL"
 	}
-	line := fmt.Sprintf("[camera] numpad %s %s via %s -> %s: %s", padKeyName(idx), phase, cameraTypeOf(s.Camera), targetDesc(s.Camera), outcome)
+	line := fmt.Sprintf("[camera] numpad %s %s via %s -> %s: %s", padKeyName(idx), phase, cameraTypeOf(cam), targetDesc(cam), outcome)
 	if strings.HasPrefix(atype, "atem-") {
-		line = fmt.Sprintf("[switcher] numpad %s %s -> ATEM at %s: %s", padKeyName(idx), phase, atemTargetAddress(s.Switcher), outcome)
+		line = fmt.Sprintf("[switcher] numpad %s %s -> ATEM at %s: %s", padKeyName(idx), phase, atemTargetAddress(switcher), outcome)
 	}
 	if result.Query != "" {
 		line += " — " + result.Query

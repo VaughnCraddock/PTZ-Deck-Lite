@@ -79,14 +79,16 @@ type deckT struct {
 	keyStates    []bool
 	onKey        func(key int, phase string)
 	onDial       func(ev dialEvent)
-	// Key events go through one queue goroutine so presses are handled in
-	// the order they happened (a down always precedes its up), while the
-	// USB read loop never blocks on a slow camera command.
-	events     chan keyEvent
-	eventsOnce sync.Once
-	// Dial events get their own queue for the same reason: rotation
-	// order matters (rate is computed from event timing).
-	dialEvents     chan dialEvent
+	// Camera and boom buttons have independent ordered queues. Remember the
+	// queue chosen on key-down until key-up, even if assignments change.
+	keyIsSerial func(int) bool
+	keyRouteMu  sync.Mutex
+	heldLanes   map[int]bool
+	keyQueues   [2]*eventQueue[keyEvent]
+	eventsOnce  sync.Once
+	// Each dial has its own ordered queue so a slow boom cannot block a
+	// camera dial. LCD gestures use the final queue.
+	dialQueues     [models.DialCount + 1]*eventQueue[dialEvent]
 	dialEventsOnce sync.Once
 }
 
@@ -97,30 +99,48 @@ type keyEvent struct {
 
 func (d *deckT) dispatch(key int, phase string) {
 	d.eventsOnce.Do(func() {
-		d.events = make(chan keyEvent, 64)
-		go func() {
-			for ev := range d.events {
+		d.heldLanes = make(map[int]bool)
+		for i := range d.keyQueues {
+			d.keyQueues[i] = newEventQueue(func(ev keyEvent) {
 				if d.onKey != nil {
 					d.onKey(ev.key, ev.phase)
 				}
-			}
-		}()
+			})
+		}
 	})
-	d.events <- keyEvent{key, phase}
+	d.keyRouteMu.Lock()
+	defer d.keyRouteMu.Unlock()
+	serial, held := d.heldLanes[key]
+	if !held && d.keyIsSerial != nil {
+		serial = d.keyIsSerial(key)
+	}
+	if phase == "down" {
+		d.heldLanes[key] = serial
+	} else if phase == "up" {
+		delete(d.heldLanes, key)
+	}
+	lane := 0
+	if serial {
+		lane = 1
+	}
+	d.keyQueues[lane].push(keyEvent{key, phase})
 }
 
 func (d *deckT) dispatchDial(ev dialEvent) {
 	d.dialEventsOnce.Do(func() {
-		d.dialEvents = make(chan dialEvent, 128)
-		go func() {
-			for ev := range d.dialEvents {
+		for i := range d.dialQueues {
+			d.dialQueues[i] = newEventQueue(func(ev dialEvent) {
 				if d.onDial != nil {
 					d.onDial(ev)
 				}
-			}
-		}()
+			})
+		}
 	})
-	d.dialEvents <- ev
+	lane := models.DialCount
+	if (ev.Kind == dialEvRotate || ev.Kind == dialEvPress) && ev.Dial >= 0 && ev.Dial < models.DialCount {
+		lane = ev.Dial
+	}
+	d.dialQueues[lane].push(ev)
 }
 
 var deck = &deckT{info: deckInfoT{}}

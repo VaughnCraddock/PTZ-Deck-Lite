@@ -395,7 +395,9 @@ func (s *Settings) NumPadButton(idx int) *Button {
 	if s != nil && idx >= 0 && idx < len(s.NumPad.Keys) {
 		if b := s.NumPad.Keys[idx]; b != nil {
 			if b.Action == nil {
-				b.Action = &Action{Type: "none"}
+				copy := *b
+				copy.Action = &Action{Type: "none"}
+				return &copy
 			}
 			return b
 		}
@@ -672,7 +674,9 @@ func (s *Settings) Button(key int) *Button {
 		}
 		if b.Key == key {
 			if b.Action == nil {
-				b.Action = &Action{Type: "none"}
+				copy := *b
+				copy.Action = &Action{Type: "none"}
+				return &copy
 			}
 			return b
 		}

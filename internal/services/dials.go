@@ -220,12 +220,15 @@ type stopReq struct {
 type dialEngine struct {
 	// Finish in-flight hardware events and pulse ticks before reassigning a dial.
 	assignmentMu sync.RWMutex
-	mu           sync.Mutex
-	now          func() time.Time
-	camera       func(a *models.Action, phase string) ActionResult
-	serial       func(text string) error // one podium line, no EOL (sender adds it)
-	config       func() (models.SerialDevice, []models.DialConfig, models.StripGestures)
-	strip        func() // repaint the LCD strip (fine-mode indicator changed)
+	// Strip presses and encoder events can reach the same dial via
+	// different queues. Serialize their device calls for that dial only.
+	dialMu [models.DialCount]sync.Mutex
+	mu     sync.Mutex
+	now    func() time.Time
+	camera func(a *models.Action, phase string) ActionResult
+	serial func(text string) error // one podium line, no EOL (sender adds it)
+	config func() (models.SerialDevice, []models.DialConfig, models.StripGestures)
+	strip  func() // repaint the LCD strip (fine-mode indicator changed)
 
 	states [models.DialCount]dialState
 	press  [models.DialCount]bool
@@ -255,7 +258,11 @@ var dialEngineProd = newDialEngine(
 	func(text string) error {
 		stateMu.Lock()
 		dev := settings.SerialDevice
+		cam := settings.Camera
 		stateMu.Unlock()
+		if err := serialDevicePortConflict(cam, dev); err != nil {
+			return err
+		}
 		baud := dev.Baud
 		if baud == 0 {
 			baud = 9600
@@ -341,6 +348,8 @@ func (e *dialEngine) handleEvent(ev dialEvent) {
 	if ev.Dial < 0 || ev.Dial >= models.DialCount {
 		return
 	}
+	e.dialMu[ev.Dial].Lock()
+	defer e.dialMu[ev.Dial].Unlock()
 	_, dials, _ := e.config()
 	fn := models.DialUnused
 	if ev.Dial < len(dials) {
@@ -430,7 +439,9 @@ func (e *dialEngine) handleGesture(ev dialEvent) {
 				return // that dial is unassigned: the gesture is a no-op too
 			}
 			logf("[dial] Strip %s (segment %d) — assigned action: press dial %d", kindName, seg+1, seg+1)
+			e.dialMu[seg].Lock()
 			e.dialPressed(seg, fn)
+			e.dialMu[seg].Unlock()
 		}
 	case dialEvLCDSwipe:
 		if stripSegmentFor(ev.X, ev.Y) < 0 || ev.X2 < 0 || ev.X2 >= stripWidth {
@@ -652,94 +663,133 @@ func (e *dialEngine) dispatchStops(stops []stopReq, podiumStop bool) {
 // motor. Called on shutdown, deck disconnect, camera switch and
 // settings saves: nothing is ever left moving.
 func (e *dialEngine) StopAll(reason string) {
-	e.mu.Lock()
-	var stops []stopReq
-	podiumStop := false
-	for i := 0; i < models.DialCount; i++ {
-		s, p := e.collectStopLocked(i)
-		stops = append(stops, s...)
-		podiumStop = podiumStop || p
+	// Stop the two device groups independently. Each dial's lock keeps a
+	// stop behind any in-flight start for that dial.
+	var wg sync.WaitGroup
+	for _, podium := range []bool{false, true} {
+		wg.Add(1)
+		go func(podium bool) {
+			defer wg.Done()
+			for i := 0; i < models.DialCount; i++ {
+				e.mu.Lock()
+				matches := e.states[i].active && (e.states[i].fn == models.DialPodium) == podium
+				e.mu.Unlock()
+				if !matches {
+					continue
+				}
+				e.dialMu[i].Lock()
+				e.mu.Lock()
+				var stops []stopReq
+				var stopBoom bool
+				if (e.states[i].fn == models.DialPodium) == podium {
+					stops, stopBoom = e.collectStopLocked(i)
+				}
+				e.mu.Unlock()
+				if len(stops) > 0 || stopBoom {
+					logf("[dial] StopAll (%s): dial %d, boom=%v", reason, i+1, stopBoom)
+					e.dispatchStops(stops, stopBoom)
+				}
+				e.dialMu[i].Unlock()
+			}
+		}(podium)
 	}
-	e.mu.Unlock()
-	if len(stops) > 0 || podiumStop {
-		logf("[dial] StopAll (%s): %d camera stop(s), podium stop=%v", reason, len(stops), podiumStop)
-	}
-	e.dispatchStops(stops, podiumStop)
+	wg.Wait()
 }
 
 // Tick advances the dead-man timers and the podium pulse machine.
 // Called every dialTickEvery by the production ticker; tests call
 // it directly with fake times.
 func (e *dialEngine) Tick(now time.Time) {
+	e.tick(now, false)
+	e.tick(now, true)
+}
+
+// Camera and boom timers run independently so a slow serial open cannot
+// delay the camera dead-man, and a slow camera cannot delay boom pulses.
+func (e *dialEngine) tick(now time.Time, podium bool) {
 	e.assignmentMu.RLock()
 	defer e.assignmentMu.RUnlock()
-	e.mu.Lock()
-	var stops []stopReq
-	podiumStop := false
-	var serialSend string
 	for i := 0; i < models.DialCount; i++ {
-		st := &e.states[i]
-		if !st.active {
-			continue
+		e.tickDial(i, now, podium)
+	}
+}
+
+func (e *dialEngine) tickDial(i int, now time.Time, podium bool) {
+	// Never wait on a different device's in-flight command.
+	e.mu.Lock()
+	matches := e.states[i].active && (e.states[i].fn == models.DialPodium) == podium
+	e.mu.Unlock()
+	if !matches {
+		return
+	}
+	e.dialMu[i].Lock()
+	defer e.dialMu[i].Unlock()
+	e.mu.Lock()
+	st := &e.states[i]
+	if !st.active || (st.fn == models.DialPodium) != podium {
+		e.mu.Unlock()
+		return
+	}
+	if now.Sub(st.lastEvent) > dialDeadMan {
+		stops, stopBoom := e.collectStopLocked(i)
+		e.mu.Unlock()
+		e.dispatchStops(stops, stopBoom)
+		return
+	}
+	if !podium {
+		e.mu.Unlock()
+		return
+	}
+	dev, _, _ := e.config()
+	if dev.SpeedArg {
+		e.mu.Unlock()
+		return
+	}
+	// Pulse/duty-cycle emulation for the plain FWD/REV/STOP sketch.
+	command := ""
+	if st.motorOn {
+		if !st.onUntil.IsZero() && !now.Before(st.onUntil) {
+			command = "STOP"
+			st.motorOn = false
+			st.offUntil = st.onUntil.Add(podiumPeriod - st.onDuration)
 		}
-		if now.Sub(st.lastEvent) > dialDeadMan {
-			s, p := e.collectStopLocked(i)
-			stops = append(stops, s...)
-			podiumStop = podiumStop || p
-			continue
+	} else if !now.Before(st.offUntil) {
+		command = "FWD"
+		if st.dir < 0 {
+			command = "REV"
 		}
-		if st.fn != models.DialPodium {
-			continue
-		}
-		dev, _, _ := e.config()
-		if dev.SpeedArg {
-			continue // speed-arg firmware runs until STOP; dead-man above covers it
-		}
-		// Pulse/duty-cycle emulation for the plain FWD/REV/STOP sketch.
-		if st.motorOn {
-			if !st.onUntil.IsZero() && !now.Before(st.onUntil) {
-				podiumStop = true
-				st.motorOn = false
-				st.offUntil = st.onUntil.Add(podiumPeriod - st.onDuration)
+		st.motorOn = true
+		st.motorDir = st.dir
+		if st.intensity >= 0.98 {
+			st.onUntil = time.Time{}
+			st.onDuration = podiumPeriod
+		} else {
+			on := time.Duration(st.intensity * float64(podiumPeriod))
+			if on < podiumMinOn {
+				on = podiumMinOn
 			}
-		} else if !now.Before(st.offUntil) {
-			verb := "FWD"
-			if st.dir < 0 {
-				verb = "REV"
-			}
-			serialSend = verb
-			st.motorOn = true
-			st.motorDir = st.dir
-			if st.intensity >= 0.98 {
-				st.onUntil = time.Time{} // continuous
-				st.onDuration = podiumPeriod
-			} else {
-				on := time.Duration(st.intensity * float64(podiumPeriod))
-				if on < podiumMinOn {
-					on = podiumMinOn
-				}
-				st.onDuration = on
-				st.onUntil = now.Add(on)
-			}
+			st.onDuration = on
+			st.onUntil = now.Add(on)
 		}
 	}
 	e.mu.Unlock()
-	e.dispatchStops(stops, podiumStop)
-	if serialSend != "" {
-		_ = e.serial(serialSend)
+	if command != "" {
+		_ = e.serial(command)
 	}
 }
 
 // startDialTicker runs the engine's dead-man/pulse tick for the
 // production engine.
 func startDialTicker() {
-	go func() {
-		t := time.NewTicker(dialTickEvery)
-		defer t.Stop()
-		for now := range t.C {
-			dialEngineProd.Tick(now)
-		}
-	}()
+	for _, podium := range []bool{false, true} {
+		go func(podium bool) {
+			t := time.NewTicker(dialTickEvery)
+			defer t.Stop()
+			for now := range t.C {
+				dialEngineProd.tick(now, podium)
+			}
+		}(podium)
+	}
 }
 
 func absI(v int) int {

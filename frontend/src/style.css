@@ -117,6 +117,8 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 .button-workspace select, .button-workspace input:not([type="checkbox"]):not([type="color"]) {
   max-width: 100%; border: 1px solid #b9cbd9; border-radius: 6px; padding: 5px 8px; color: var(--navy); background: white;
 }
+.serial-commands { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 6px; }
+.serial-commands label:not([hidden]) { display: flex; flex-direction: column; gap: 3px; font-size: 13px; }
 .button-workspace #bPreview { margin-top: 8px; border-radius: 8px; }
 .button-workspace #applyBtn { color: white; background: #195889; border-color: #195889; }
 .button-workspace #applyBtn:hover { background: #124774; }

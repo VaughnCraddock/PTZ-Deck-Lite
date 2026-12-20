@@ -3,7 +3,7 @@ param(
  [Parameter(Mandatory)][string]$IdentityName,
  [Parameter(Mandatory)][string]$Publisher,
  [Parameter(Mandatory)][string]$PublisherDisplayName,
- [version]$Version = '3.2.0.0'
+ [version]$Version = '3.3.0.0'
 )
 $ErrorActionPreference = 'Stop'
 if ($Version.Revision -ne 0) { throw 'Use a four-part Store version ending in .0.' }

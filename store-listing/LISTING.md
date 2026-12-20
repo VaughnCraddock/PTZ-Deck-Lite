@@ -1,14 +1,16 @@
-# PTZ Deck Lite - Microsoft Store listing (v3.2.0 update)
+# PTZ Deck Lite - Microsoft Store listing (v3.3.0 update)
 
-Status: prepared 2026-12-20 for the v3.2.0 update. The base
+Status: prepared 2026-12-20 for the v3.3.0 update. The base
 description was approved by Vaughn on 2026-12-15; the v3.0.0
 refresh below (desktop app, USB camera preview, live video on
 deck keys, credits) went in with the v3.0.0 update, which is
-live in the Store. For v3.2.0 the description, features,
+live in the Store. For v3.3.0 the description, features,
 screenshots, privacy text, capability justification, and
 certification notes are all unchanged from v3.0.0. Only the
 "What's new in this version" text below is new; it replaces
-the v3.0.0 text in the submission. Version 3.2.0 ships Sam
+the v3.0.0 text in the submission. Version 3.3.0 adds serial
+command dropdowns and independent camera and microphone-boom
+controls. Version 3.2.0 ships Sam
 Sabin's PR #2 work (deck hot-plug, held-key lighting on the
 deck, the Stream Deck + picture correction, Settings hidden
 on the phone and tablet remote, and Windows startup options
@@ -126,7 +128,14 @@ styling were contributed by Sam Sabin.
 10. Settings backup and restore, to move your button layout to
     another PC
 
-## What's new in this version (paste for the v3.2.0 update)
+## What's new in this version (paste for the v3.3.0 update)
+
+Version 3.3 adds dropdowns for serial button commands. Choose FWD,
+REV, STOP, or None for a press or release, or use Custom for other
+commands. Camera and microphone-boom controls can now run together
+on separate serial ports, including from Stream Deck buttons and
+dials. Held serial commands also release if the web connection is
+lost. Your existing settings carry over unchanged.
 
 Version 3.2 adds fine control for camera movement, and
 includes the deck improvements contributed by Sam Sabin. New

@@ -105,6 +105,12 @@ func runCameraAction(cam models.Camera, a *models.Action, phase string, ctx *act
 	}()
 	if a != nil && a.Type == "serial-send" {
 		// Serial-device buttons bypass the camera entirely.
+		if ctx == nil {
+			return ActionResult{OK: false, Error: "No serial device configured"}
+		}
+		if err := serialDevicePortConflict(cam, ctx.serialDevice); err != nil {
+			return ActionResult{OK: false, Error: err.Error()}
+		}
 		return serialRunAction(ctx.serialDevice, a, phase)
 	}
 	if a != nil && (a.Type == "window-show" || a.Type == "window-toggle") {

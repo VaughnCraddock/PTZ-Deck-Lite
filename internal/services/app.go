@@ -14,7 +14,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "3.2.0"
+const appVersion = "3.3.0"
 
 // minimizedArg is passed ONLY by the start-on-login entry
 // (autostart.go): the app starts exactly as usual — tray icon, web
@@ -124,6 +124,12 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	deck.onDial = dialEngineProd.handleEvent
 	dialEngineProd.strip = deck.repaintStrip
 	deck.onKey = func(key int, phase string) { handleKey(key, phase, "deck") }
+	deck.keyIsSerial = func(key int) bool {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		b := settings.Button(key)
+		return b.Action != nil && b.Action.Type == "serial-send"
+	}
 	discover := func() {
 		if !deck.connect() {
 			return
