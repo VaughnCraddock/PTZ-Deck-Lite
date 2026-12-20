@@ -195,6 +195,15 @@ speak PTZOptics HTTP CGI — it needs **VISCA over IP (UDP 52381)**.
   those buttons (per-button fine nudge mode, e.g. a short timed step at
   low speed, adjustable in the editor).
 
+## Contributors
+
+- **Vaughn Craddock** — creator and maintainer.
+- **Sam Sabin** (GitHub: samsabin97-glitch) — the v3.0 desktop
+  rebuild: the Wails desktop app and the restructured source
+  layout (`cmd/desktop`, `cmd/server`, `internal/…`), the USB
+  camera preview, the phone and tablet styling, the dynamic
+  Dashboard QR code, and the button sizing corrections.
+
 ## License
 
 PTZ Deck Lite is free software, licensed under the **GNU Affero
