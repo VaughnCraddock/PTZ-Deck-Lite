@@ -254,6 +254,7 @@ func statusObj() map[string]any {
 		"cameraStatus":       camStatus{Ready: ready, Message: msg},
 		"camera":             api.PublicCamera(settings.Camera),
 		"cameraTest":         lastCameraTest(),
+		"moveSpeed":          moveSpeedSnapshot(),
 		"switcher":           switcherStatusObj(),
 		"preview":            previewStatusObj(),
 		"allowNetworkAccess": settings.AllowNetwork(),

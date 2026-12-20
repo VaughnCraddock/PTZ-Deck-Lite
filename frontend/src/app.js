@@ -7,6 +7,9 @@ const ACTION_LABEL = {
   'move-up': 'Move ▲', 'move-down': 'Move ▼', 'move-left': 'Move ◀', 'move-right': 'Move ▶',
   'move-up-left': 'Move ↖', 'move-up-right': 'Move ↗', 'move-down-left': 'Move ↙', 'move-down-right': 'Move ↘',
   'zoom-in': 'Zoom in', 'zoom-out': 'Zoom out', 'focus-in': 'Focus in', 'focus-out': 'Focus out',
+  'nudge-up': 'Nudge ▲', 'nudge-down': 'Nudge ▼', 'nudge-left': 'Nudge ◀', 'nudge-right': 'Nudge ▶',
+  'nudge-up-left': 'Nudge ↖', 'nudge-up-right': 'Nudge ↗', 'nudge-down-left': 'Nudge ↙', 'nudge-down-right': 'Nudge ↘',
+  'speed-up': 'Speed +', 'speed-down': 'Speed −', 'speed-default': 'Speed default', 'fine-mode': 'Fine mode',
   'position-recall': 'Go to position', 'position-save': 'Capture position', 'osc-custom': 'Custom OSC',
   'video-key': 'Video on key',
   'serial-send': 'Serial cmd',
@@ -21,6 +24,13 @@ const QUICK = [
   { label: '▶ Right', symbol: '▶', color: '#333333', action: { type: 'move-right', panSpeed: 10, tiltSpeed: 10 }, text: 'Right' },
   { label: 'Zoom +', symbol: '+', color: '#333333', action: { type: 'zoom-in', speed: 5 }, text: 'Zoom In' },
   { label: 'Zoom −', symbol: '−', color: '#333333', action: { type: 'zoom-out', speed: 5 }, text: 'Zoom Out' },
+  { label: 'Nudge ▲', symbol: '▲', color: '#2b4d3a', action: { type: 'nudge-up' }, text: 'Nudge Up' },
+  { label: 'Nudge ▼', symbol: '▼', color: '#2b4d3a', action: { type: 'nudge-down' }, text: 'Nudge Down' },
+  { label: 'Nudge ◀', symbol: '◀', color: '#2b4d3a', action: { type: 'nudge-left' }, text: 'Nudge Left' },
+  { label: 'Nudge ▶', symbol: '▶', color: '#2b4d3a', action: { type: 'nudge-right' }, text: 'Nudge Right' },
+  { label: '🐢 Fine Mode', symbol: '🐢', color: '#555555', action: { type: 'fine-mode' }, text: 'Fine' },
+  { label: 'Speed +', symbol: '»', color: '#555555', action: { type: 'speed-up' }, text: 'Speed +' },
+  { label: 'Speed −', symbol: '«', color: '#555555', action: { type: 'speed-down' }, text: 'Speed −' },
   { label: '⌂ Home', symbol: '⌂', color: '#555555', action: { type: 'home' }, text: 'Home' },
   { label: 'Preset…', symbol: '', color: '#1f6feb', action: { type: 'preset-recall', preset: 1 }, text: 'Preset 1' },
   { label: '🎤 Stand ▲ Raise', symbol: '▲', color: '#7a4b00', action: { type: 'serial-send', serialDown: 'FWD', serialUp: 'STOP', serialEncoding: 'text', serialEol: 'lf' }, text: 'Mic Up' },
@@ -186,6 +196,11 @@ function actionAllowed(type) {
   const caps = camCaps();
   if (type === 'video-key') return true;
   if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-') || type.startsWith('atem-')) return true;
+  // v3.2.0 deck-level speed control: the speed and fine-mode buttons drive
+  // app state, not the camera, so every camera type allows them; a nudge
+  // is a move, so it follows the camera's move capability.
+  if (type === 'speed-up' || type === 'speed-down' || type === 'speed-default' || type === 'fine-mode') return true;
+  if (type.startsWith('nudge-')) return caps.includes('move');
   if (type.startsWith('move-')) return caps.includes('move');
   if (type.startsWith('zoom-')) return caps.includes('zoom');
   if (type.startsWith('focus-')) return caps.includes('focus');
@@ -1120,9 +1135,17 @@ function renderDash() {
   if (sw.movedHint) {
     swHtml += `<div class="warn">This ATEM seems to have moved: a switcher named ${esc(sw.movedHint.name)} answered the last scan at ${esc(sw.movedHint.ip)} (it is configured as ${esc(sw.movedHint.configuredAddress)}). <button type="button" id="swMovedBtn">Use ${esc(sw.movedHint.ip)}</button></div>`;
   }
+  const ms = status.moveSpeed || {};
+  const msHtml = ms.fine
+    ? `<div><b>Fine mode:</b> ON — move buttons crawl at speed 2 for careful framing</div>` +
+      (ms.override ? `<div><b>Deck speed:</b> pan ${ms.pan} · tilt ${ms.tilt} · zoom ${ms.zoom} (zoom and focus use it; moves are in fine mode)</div>` : '')
+    : ms.override
+    ? `<div><b>Deck speed:</b> pan ${ms.pan} · tilt ${ms.tilt} · zoom ${ms.zoom} — applies to every move, zoom and focus button</div><div><b>Fine mode:</b> off</div>`
+    : '<div>Move buttons use their own speeds. Fine mode is off.</div>';
   $('statusCards').innerHTML =
     `<fieldset><legend>Configured camera</legend>${camRows}</fieldset>` +
     `<fieldset><legend>Camera connection</legend>${testHtml}</fieldset>` +
+    `<fieldset><legend>Move speed</legend>${msHtml}</fieldset>` +
     `<fieldset><legend>Stream Deck</legend>${deckHtml}</fieldset>` +
     `<fieldset><legend>Preview</legend>${prevHtml}</fieldset>` +
     `<fieldset><legend>Video switcher (ATEM)</legend>${swHtml}</fieldset>`;

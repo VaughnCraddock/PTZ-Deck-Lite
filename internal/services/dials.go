@@ -250,7 +250,7 @@ var dialEngineProd = newDialEngine(
 		stateMu.Lock()
 		s := settings
 		stateMu.Unlock()
-		return runCameraAction(s.Camera, a, phase, &actionCtx{serialDevice: s.SerialDevice, switcher: s.Switcher})
+		return runCameraAction(s.Camera, a, phase, &actionCtx{serialDevice: s.SerialDevice, switcher: s.Switcher, keepSpeeds: true})
 	},
 	func(text string) error {
 		stateMu.Lock()

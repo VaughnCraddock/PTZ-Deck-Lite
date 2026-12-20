@@ -1,16 +1,22 @@
-# PTZ Deck Lite - Microsoft Store listing (v3.0.0 update)
+# PTZ Deck Lite - Microsoft Store listing (v3.2.0 update)
 
-Status: prepared 2026-12-20 for the v3.0.0 update. The base
+Status: prepared 2026-12-20 for the v3.2.0 update. The base
 description was approved by Vaughn on 2026-12-15; the v3.0.0
 refresh below (desktop app, USB camera preview, live video on
-deck keys, credits) is new
-and goes in with this update. Vaughn gave the go for the v3.0
-update on 2026-12-19. The package was rebuilt on 2026-12-20
-to match the merged main branch, which adds Sam Sabin's
-viewfinder commit (live video on deck keys and the touch
-strip) on top of the original v3.0 tree. The package is built
-and validated; the
-submission itself is a separate step.
+deck keys, credits) went in with the v3.0.0 update, which is
+live in the Store. For v3.2.0 the description, features,
+screenshots, privacy text, capability justification, and
+certification notes are all unchanged from v3.0.0. Only the
+"What's new in this version" text below is new; it replaces
+the v3.0.0 text in the submission. Version 3.2.0 ships Sam
+Sabin's PR #2 work (deck hot-plug, held-key lighting on the
+deck, the Stream Deck + picture correction, Settings hidden
+on the phone and tablet remote, and Windows startup options
+for packaged installs — prepared as 3.1.0 but never submitted
+on its own) together with Vaughn's fine-control set for
+camera movement (move speed buttons, fine mode, nudge
+buttons, and a shared-connection tidy-up for PTZOptics HTTP
+commands).
 
 ## App name
 
@@ -120,21 +126,27 @@ styling were contributed by Sam Sabin.
 10. Settings backup and restore, to move your button layout to
     another PC
 
-## What's new in this version (paste for the v3.0.0 update)
+## What's new in this version (paste for the v3.2.0 update)
 
-Version 3.0 is a rebuild of how the app is put together,
-contributed by Sam Sabin. The app now opens in its own desktop
-window instead of a web browser page. A USB camera connected
-to the PC can supply the Dashboard video preview. A key can
-now show the camera's live video feed, and so can the touch
-strip on a Stream Deck +. Each video display has its own
-rotation setting. The web page
-has new styling for phones and tablets, the Dashboard QR code
-now points at the address you actually opened the page with,
-and button sizes in the web page were corrected. Your settings
-carry over unchanged. The desktop window uses the Microsoft
-Edge WebView2 Runtime, which is included with Windows 11 and
-with Microsoft Edge on Windows 10.
+Version 3.2 adds fine control for camera movement, and
+includes the deck improvements contributed by Sam Sabin. New
+move speed buttons step the speed of every move, zoom and
+focus button up or down from the deck, a fine mode toggle
+makes move buttons crawl for careful framing, and nudge
+buttons move the camera one small step per tap. PTZOptics
+HTTP commands now go through one shared connection pool. A Stream Deck can now be plugged in after the app
+starts and it connects on its own, and unplugging it safely
+releases any held keys. Keys you hold from the web page or
+the editor now light on the physical deck while they are
+held, including on keys showing live video. Key pictures on
+the Stream Deck + are no longer sent rotated. The phone and
+tablet web remote no longer shows the Settings view; the
+Dashboard and Buttons views stay. In the Store build, the
+app can ask whether it should start when you sign in to
+Windows and whether it should keep running in the
+notification area when its window closes; the startup task
+is off unless you say yes. Your settings carry over
+unchanged.
 
 ## Category
 
