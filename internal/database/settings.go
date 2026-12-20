@@ -165,6 +165,13 @@ func (store *Store) Parse(data []byte) *models.Settings {
 	s.Switcher = models.MigrateSwitcher(s.Switcher)
 	s.Dials = models.MigrateDials(s.Dials)
 	s.Strip = models.MigrateStripGestures(s.Strip)
+	for _, b := range s.Buttons {
+		if b != nil && b.Action != nil && b.Action.Type == models.StripVideo {
+			s.Strip.Video = true
+			s.Strip.VideoRotation = b.VideoRotation
+			b.Action = &models.Action{Type: "none"}
+		}
+	}
 	s.NumPad = models.MigrateNumPad(s.NumPad)
 	if s.SerialDevice.ComPort == "" && s.SerialDevice.Name == "" && s.SerialDevice.Baud == 0 {
 		s.SerialDevice = models.SerialDevice{Name: "Mic Stand (Arduino)", ComPort: "COM3", Baud: 9600}

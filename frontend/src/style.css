@@ -61,6 +61,9 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 .layout-heading h2 { margin: 0; font-size: clamp(22px, 3vw, 29px); line-height: 1.15; letter-spacing: -.035em; font-weight: 650; }
 .layout-heading p { margin: 5px 0 0; font-size: 14px; color: #d4e6ed; }
 #layoutModel { padding: 4px 11px; border: 1px solid #ffffff4d; border-radius: 15px; font-size: 12px; font-weight: 600; }
+.rotation-tools { margin: 12px var(--gutter); }
+.rotation-tools button { margin: 3px; }
+.layout-key:disabled { opacity: 0.5; }
 .button-workspace #grid {
   display: grid; grid-template-columns: repeat(var(--key-columns, 4), minmax(70px, 1fr));
   gap: 8px; padding: 18px var(--gutter); margin: 0; max-width: none; overflow-x: auto;

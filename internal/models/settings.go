@@ -149,14 +149,17 @@ func IsMomentaryAction(t string) bool {
 }
 
 type Button struct {
-	Key       int     `json:"key"`
-	Label     string  `json:"label"`
-	Symbol    string  `json:"symbol"`
-	Color     string  `json:"color"`
-	TextColor string  `json:"textColor"`
-	Image     string  `json:"image"`
-	ImageData string  `json:"imageData,omitempty"` // Go edition: picture stored in-file (base64)
-	Action    *Action `json:"action"`
+	Key           int     `json:"key"`
+	Label         string  `json:"label"`
+	Symbol        string  `json:"symbol"`
+	Color         string  `json:"color"`
+	TextColor     string  `json:"textColor"`
+	Image         string  `json:"image"`
+	TextRotation  int     `json:"textRotation,omitempty"`
+	VideoRotation int     `json:"videoRotation,omitempty"`
+	ImageRotation int     `json:"imageRotation,omitempty"` // clockwise degrees, applied to the picture only
+	ImageData     string  `json:"imageData,omitempty"`     // Go edition: picture stored in-file (base64)
+	Action        *Action `json:"action"`
 }
 
 type Camera struct {
@@ -264,6 +267,7 @@ func MigrateDials(in []DialConfig) []DialConfig {
 // end position, so it can name a direction — see DIALS-DESIGN.md).
 const (
 	StripUnused    = "unused"
+	StripVideo     = "video-strip"
 	StripStopAll   = "stop-all"   // tap / long-press / swipe
 	StripPressDial = "press-dial" // tap / long-press only (needs a segment)
 	StripFineAll   = "fine-all"   // swipe only (no single segment)
@@ -280,10 +284,12 @@ func ValidStripAction(a string) bool {
 // StripGestures holds the user's assignments for Stream Deck +
 // strip touches. All four start unassigned.
 type StripGestures struct {
-	Tap        string `json:"tap"`
-	LongPress  string `json:"longPress"`
-	SwipeLeft  string `json:"swipeLeft"`
-	SwipeRight string `json:"swipeRight"`
+	Video         bool   `json:"video,omitempty"`
+	VideoRotation int    `json:"videoRotation,omitempty"`
+	Tap           string `json:"tap"`
+	LongPress     string `json:"longPress"`
+	SwipeLeft     string `json:"swipeLeft"`
+	SwipeRight    string `json:"swipeRight"`
 }
 
 func StripDefaults() StripGestures {
@@ -296,6 +302,8 @@ func StripDefaults() StripGestures {
 // a whole-strip action (a single-segment tap can't carry it).
 func MigrateStripGestures(g StripGestures) StripGestures {
 	d := StripDefaults()
+	d.Video = g.Video || g.Tap == StripVideo || g.LongPress == StripVideo || g.SwipeLeft == StripVideo || g.SwipeRight == StripVideo
+	d.VideoRotation = g.VideoRotation
 	if ValidStripAction(g.Tap) && g.Tap != StripFineAll {
 		d.Tap = g.Tap
 	}

@@ -540,8 +540,8 @@ func npDrawText(dc uintptr, text string, r *rect) {
 func npCellSignature(b *models.Button, down bool) string {
 	h := fnv.New32a()
 	_, _ = h.Write([]byte(b.ImageData))
-	return fmt.Sprintf("%s|%s|%s|%s|%s|%d|%x|%v",
-		b.Label, b.Symbol, b.Color, b.TextColor, b.Image, len(b.ImageData), h.Sum32(), down)
+	return fmt.Sprintf("%s|%s|%s|%s|%s|%d|%d|%d|%x|%v",
+		b.Label, b.Symbol, b.Color, b.TextColor, b.Image, b.ImageRotation, b.TextRotation, len(b.ImageData), h.Sum32(), down)
 }
 
 // npImageToBitmap converts an image to a top-down 32bpp HBITMAP

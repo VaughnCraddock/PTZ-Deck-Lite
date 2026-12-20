@@ -67,13 +67,14 @@ type deckInfoT struct {
 }
 
 type deckT struct {
-	mu        sync.Mutex
-	transport hidTransport
-	hw        models.HwModel
-	info      deckInfoT
-	keyStates []bool
-	onKey     func(key int, phase string)
-	onDial    func(ev dialEvent)
+	videoFrames map[int]bool // targets displaying a camera frame, protected by mu
+	mu          sync.Mutex
+	transport   hidTransport
+	hw          models.HwModel
+	info        deckInfoT
+	keyStates   []bool
+	onKey       func(key int, phase string)
+	onDial      func(ev dialEvent)
 	// Key events go through one queue goroutine so presses are handled in
 	// the order they happened (a down always precedes its up), while the
 	// USB read loop never blocks on a slow camera command.
@@ -352,6 +353,10 @@ func (d *deckT) repaint(s *models.Settings, activeKey int) (res map[string]any) 
 	size := d.hw.IconSize
 	for k := 0; k < d.hw.KeyCount; k++ {
 		b := s.Button(k)
+		if d.videoFrames[k] && b.Action != nil && b.Action.Type == "video-key" {
+			continue
+		}
+		delete(d.videoFrames, k)
 		img := renderKeyImage(b, size, k == activeKey)
 		if err := d.fillKey(k, img); err != nil {
 			return map[string]any{"ok": false, "error": err.Error()}
@@ -361,7 +366,8 @@ func (d *deckT) repaint(s *models.Settings, activeKey int) (res map[string]any) 
 	// settings saves — which cover assignment and camera changes).
 	// A strip failure is logged but does not fail the key repaint:
 	// the keys are the primary surface.
-	if d.hw.LcdWidth > 0 {
+	if d.hw.LcdWidth > 0 && !(s.Strip.Video && d.videoFrames[videoStripTarget]) {
+		delete(d.videoFrames, videoStripTarget)
 		if err := d.fillLcd(renderStripImage(s, dialEngineProd.fineSnapshot())); err != nil {
 			logf("[deck] LCD strip repaint failed: %v", err)
 		}
@@ -398,6 +404,10 @@ func (d *deckT) repaintStrip() {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if s.Strip.Video && d.videoFrames[videoStripTarget] {
+		return
+	}
+	delete(d.videoFrames, videoStripTarget)
 	if err := d.fillLcd(renderStripImage(s, dialEngineProd.fineSnapshot())); err != nil {
 		logf("[deck] LCD strip repaint failed: %v", err)
 	}

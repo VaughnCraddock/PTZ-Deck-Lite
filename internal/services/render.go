@@ -152,8 +152,13 @@ func renderButton(b *models.Button, size int, highlighted bool) *image.NRGBA {
 	hasImage := src != nil
 	if hasImage {
 		coverInto(dst, src)
+		dst = rotateLayer(dst, b.ImageRotation)
 	} else {
 		draw.Draw(dst, dst.Bounds(), &image.Uniform{bg}, image.Point{}, draw.Src)
+	}
+	background := dst
+	if b.TextRotation != 0 {
+		dst = image.NewNRGBA(dst.Bounds())
 	}
 	textColor := parseColor(b.TextColor, color.NRGBA{255, 255, 255, 255})
 
@@ -196,6 +201,10 @@ func renderButton(b *models.Button, size int, highlighted bool) *image.NRGBA {
 			y := size - (len(lines)-1-i)*lineH - 6
 			drawCentered(dst, f, line, y, textColor)
 		}
+	}
+	if b.TextRotation != 0 {
+		draw.Draw(background, background.Bounds(), rotateLayer(dst, b.TextRotation), image.Point{}, draw.Over)
+		dst = background
 	}
 	if highlighted {
 		gold := color.NRGBA{255, 215, 0, 255}
@@ -303,6 +312,28 @@ func rotate180(src image.Image) *image.NRGBA {
 		}
 	}
 	return out
+}
+
+// rotateLayer rotates a rendered, zero-origin layer clockwise in quarter turns.
+func rotateLayer(src *image.NRGBA, degrees int) *image.NRGBA {
+	if degrees == 180 {
+		return rotate180(src)
+	}
+	if degrees != 90 && degrees != 270 {
+		return src
+	}
+	w, h := src.Bounds().Dx(), src.Bounds().Dy()
+	dst := image.NewNRGBA(image.Rect(0, 0, h, w))
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			if degrees == 90 {
+				dst.SetNRGBA(h-1-y, x, src.NRGBAAt(x, y))
+			} else {
+				dst.SetNRGBA(y, w-1-x, src.NRGBAAt(x, y))
+			}
+		}
+	}
+	return dst
 }
 
 func encodeJPEG(img image.Image, quality int) []byte {

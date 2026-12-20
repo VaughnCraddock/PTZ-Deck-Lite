@@ -317,3 +317,28 @@ func TestScannerFakeCamera(t *testing.T) {
 		t.Fatalf("fake camera not identified: %+v", r)
 	}
 }
+
+func TestRepaintPreservesVideoFrames(t *testing.T) {
+	transport := &fakeTransport{}
+	d := &deckT{transport: transport, hw: models.HwModels[0x006c], videoFrames: map[int]bool{0: true, videoStripTarget: true}}
+	d.hw.KeyCount = 2
+	d.hw.LcdWidth = stripWidth
+	s := &models.Settings{Buttons: []*models.Button{{Key: 0, Action: &models.Action{Type: "video-key"}}}}
+	s.Strip.Video = true
+	if result := d.repaint(s, 1); result["ok"] != true {
+		t.Fatal(result)
+	}
+	if len(transport.writes) == 0 {
+		t.Fatal("ordinary key was not repainted")
+	}
+	for _, pkt := range transport.writes {
+		if pkt[1] != 0x07 || pkt[2] != 1 {
+			t.Fatalf("repaint overwrote a video display: %x", pkt[:8])
+		}
+	}
+	s.Strip.Video = false
+	s.Buttons[0].Action.Type = "none"
+	if result := d.repaint(s, 1); result["ok"] != true || len(d.videoFrames) != 0 {
+		t.Fatalf("video assignments were not released: %v", result)
+	}
+}

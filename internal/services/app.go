@@ -151,6 +151,10 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 			fmt.Printf("[deck] Editor model auto-set to %s\n", match.Name)
 		}
 		deck.repaint(settings, -1)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() { defer close(done); runVideoKeys(ctx) }()
+		defer func() { cancel(); <-done }()
 	}
 	// Startup preset (Vaughn, 2026-12-04): as soon as the app starts,
 	// send the camera to the preset picked in the editor's "Startup

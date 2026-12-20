@@ -244,6 +244,15 @@
     </div>
     <span id="layoutModel"></span>
   </header>
+  <div class="rotation-tools">
+    <label><input type="checkbox" id="multiRotate"> Select keys to rotate</label>
+    <span id="rotationControls" hidden>
+      <label>Rotate <select id="rotationTarget"><option value="imageRotation">Picture</option><option value="videoRotation">Video</option><option value="textRotation">Text and symbol</option></select></label>
+      <button type="button" id="rotateLeft" disabled>Rotate left 90&deg;</button>
+      <button type="button" id="rotateRight" disabled>Rotate right 90&deg;</button>
+      <span id="rotationCount" role="status"></span>
+    </span>
+  </div>
   <div id="grid" role="group" aria-label="Deck keys"></div>
 
 <fieldset id="editor">
@@ -255,11 +264,16 @@
   <table>
     <tr><td><label for="bLabel">Button label</label></td><td><input id="bLabel" size="28" placeholder="e.g. Lectern"></td></tr>
     <tr><td><label for="bSymbol">Symbol</label></td><td><input id="bSymbol" size="4" placeholder="▲ ▶ + ⌂"> <span class="note">Shown in the center of the key.</span></td></tr>
+    <tr><td><label for="textAngle">Text and symbol rotation</label></td><td><select id="textAngle"><option value="0">Original</option><option value="90">90&deg; clockwise</option><option value="180">180&deg;</option><option value="270">90&deg; counterclockwise</option></select></td></tr>
+    <tr id="videoAngleRow"><td><label for="videoAngle">Video rotation</label></td><td><select id="videoAngle"><option value="0">Original</option><option value="90">90&deg; clockwise</option><option value="180">180&deg;</option><option value="270">90&deg; counterclockwise</option></select></td></tr>
     <tr><td><label for="bColor">Background color</label></td><td><input id="bColor" type="color"> <label for="bTextColor">Text color</label> <input id="bTextColor" type="color"></td></tr>
     <tr><td><label for="bImageFile">Picture</label></td><td>
       <input id="bImageFile" type="file" accept="image/*">
       <button id="removeImage">Remove picture</button>
       <span id="imageName" class="note"></span>
+      <div id="pictureRotation" hidden><label for="bRotation">Picture rotation</label>
+        <select id="bRotation"><option value="0">Original</option><option value="90">90&deg; clockwise</option><option value="180">180&deg;</option><option value="270">90&deg; counterclockwise</option></select>
+      </div>
       <div><img id="bPreview" width="96" height="96" alt="button preview"></div>
     </td></tr>
     <tr><td><label for="bActionType">Action</label></td><td>
@@ -273,6 +287,7 @@
         <option value="serial-send">Serial device: send command (mic stand / USB COM port)</option>
         <option value="atem-program">Switcher (ATEM): take an input to Program — on air</option>
         <option value="atem-preview">Switcher (ATEM): load an input into Preview</option>
+        <option value="video-key">Always show camera video on this key</option>
         <option value="atem-cut">Switcher (ATEM): CUT transition</option>
         <option value="atem-auto">Switcher (ATEM): AUTO transition</option>
         <option value="window-show">Window: show an app's second window fullscreen on a display (JW Library / Zoom)</option>
@@ -400,6 +415,12 @@
       <option value="zoom">Zoom (in / out)</option>
       <option value="podium">Podium stand (raise / lower)</option>
     </select>
+  </label>
+  <label>Touch strip display
+    <select id="stripDisplay" name="display"><option value="labels">Dial labels</option><option value="camera">Live camera feed</option></select>
+  </label>
+  <label>Touch strip video rotation
+    <select id="stripDisplayRotation" name="displayRotation"><option value="0">Original</option><option value="90">90&deg; clockwise</option><option value="180">180&deg;</option><option value="270">90&deg; counterclockwise</option></select>
   </label>
   <label>Strip tap
     <select id="stripTap" name="tap">

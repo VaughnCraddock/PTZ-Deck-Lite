@@ -307,7 +307,13 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 			logf("[camera] Position saved onto button %d: pan=%d tilt=%d zoom=%d", keyIndex+1, p, t, z)
 		},
 	}
-	result := runCameraAction(s.Camera, b.Action, phase, ctx)
+	var result ActionResult
+	if atype == "video-key" {
+		return ActionResult{OK: true, Skipped: true}
+
+	} else {
+		result = runCameraAction(s.Camera, b.Action, phase, ctx)
+	}
 	outcome := "OK"
 	if result.Skipped {
 		outcome = "SKIPPED (nothing sent)"
@@ -391,6 +397,17 @@ func setDialAssignment(next *models.Settings, control, action string) bool {
 	}
 	next.Strip = models.MigrateStripGestures(next.Strip)
 	switch control {
+	case "display":
+		if action != "camera" && action != "labels" {
+			return false
+		}
+		next.Strip.Video = action == "camera"
+	case "displayRotation":
+		degrees, err := strconv.Atoi(action)
+		if err != nil || (degrees != 0 && degrees != 90 && degrees != 180 && degrees != 270) {
+			return false
+		}
+		next.Strip.VideoRotation = degrees
 	case "tap":
 		next.Strip.Tap = action
 	case "longPress":

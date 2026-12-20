@@ -15,6 +15,7 @@ package services
 
 import (
 	"bufio"
+	"context"
 	"crypto/md5"
 	"crypto/rand"
 	"encoding/base64"
@@ -150,11 +151,11 @@ func httpDigestAuth(user, pass, method, uri, challenge string) string {
 
 // fetchPreviewHTTP GETs the camera's HTTP preview URL applying the
 // stream credentials server-side (Basic first, Digest on challenge).
-func fetchPreviewHTTP(cam models.Camera, rawURL string) (*http.Response, error) {
+func fetchPreviewHTTP(ctx context.Context, cam models.Camera, rawURL string) (*http.Response, error) {
 	user, pass := streamCreds(cam)
 	client := &http.Client{Timeout: 10 * time.Second}
 	do := func(auth string) (*http.Response, error) {
-		req, err := http.NewRequest("GET", rawURL, nil)
+		req, err := http.NewRequestWithContext(ctx, "GET", rawURL, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +197,7 @@ func (controller) PreviewSnapshot(w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(cam.PreviewURL)
 	switch previewKind(raw) {
 	case "http":
-		resp, err := fetchPreviewHTTP(cam, raw)
+		resp, err := fetchPreviewHTTP(r.Context(), cam, raw)
 		if err != nil {
 			previewGW.set("snapshot failed: " + err.Error())
 			api.WriteJSON(w, 502, map[string]any{"ok": false, "error": "snapshot fetch failed"})
@@ -236,7 +237,7 @@ func (controller) PreviewStream(w http.ResponseWriter, r *http.Request) {
 	raw := strings.TrimSpace(cam.PreviewURL)
 	switch previewKind(raw) {
 	case "http":
-		resp, err := fetchPreviewHTTP(cam, raw)
+		resp, err := fetchPreviewHTTP(r.Context(), cam, raw)
 		if err != nil {
 			previewGW.set("stream failed: " + err.Error())
 			api.WriteJSON(w, 502, map[string]any{"ok": false, "error": "preview stream fetch failed"})

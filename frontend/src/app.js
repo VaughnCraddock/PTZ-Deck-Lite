@@ -8,11 +8,13 @@ const ACTION_LABEL = {
   'move-up-left': 'Move ↖', 'move-up-right': 'Move ↗', 'move-down-left': 'Move ↙', 'move-down-right': 'Move ↘',
   'zoom-in': 'Zoom in', 'zoom-out': 'Zoom out', 'focus-in': 'Focus in', 'focus-out': 'Focus out',
   'position-recall': 'Go to position', 'position-save': 'Capture position', 'osc-custom': 'Custom OSC',
+  'video-key': 'Video on key',
   'serial-send': 'Serial cmd',
   'atem-program': 'ATEM Program', 'atem-preview': 'ATEM Preview', 'atem-cut': 'ATEM CUT', 'atem-auto': 'ATEM AUTO',
   'window-show': '🪟 Window FS', 'window-toggle': '🪟 Win Toggle',
 };
 const QUICK = [
+  { label: 'Video on key', symbol: '', color: '#165369', action: { type: 'video-key' }, text: 'Video' },
   { label: '▲ Up', symbol: '▲', color: '#333333', action: { type: 'move-up', panSpeed: 10, tiltSpeed: 10 }, text: 'Up' },
   { label: '▼ Down', symbol: '▼', color: '#333333', action: { type: 'move-down', panSpeed: 10, tiltSpeed: 10 }, text: 'Down' },
   { label: '◀ Left', symbol: '◀', color: '#333333', action: { type: 'move-left', panSpeed: 10, tiltSpeed: 10 }, text: 'Left' },
@@ -45,19 +47,74 @@ async function api(path, body) {
   return res.json();
 }
 
+const rotationKeys = new Set();
+let rotationSaving = false;
+
+function updateRotationControls() {
+  $('rotationControls').hidden = !$('multiRotate').checked;
+  const eligible = [...rotationKeys].filter(key => canRotate(getButton(key))).length;
+  $('rotationCount').textContent = eligible === rotationKeys.size
+    ? rotationKeys.size + ' selected'
+    : rotationKeys.size + ' selected (' + eligible + ' applicable)';
+  $('rotateLeft').disabled = $('rotateRight').disabled = !eligible || rotationSaving;
+}
+
+$('rotationTarget').onchange = updateRotationControls;
+
+function canRotate(button) {
+  switch ($('rotationTarget').value) {
+    case 'imageRotation': return Boolean(button.image || button.imageData);
+    case 'videoRotation': return button.action.type === 'video-key';
+    case 'textRotation': return Boolean(button.label || button.symbol);
+  }
+  return false;
+}
+
+$('multiRotate').onchange = () => {
+  rotationKeys.clear();
+  renderGrid();
+};
+
+async function rotateSelected(delta) {
+  if (rotationSaving || !rotationKeys.size) return;
+  rotationSaving = true;
+  updateRotationControls();
+  try {
+    for (const key of rotationKeys) {
+      const b = getButton(key);
+      if (!canRotate(b)) continue;
+      const target = $('rotationTarget').value;
+      b[target] = ((b[target] || 0) + delta + 360) % 360;
+    }
+    await saveAll();
+  } catch (err) {
+    $('status').textContent = 'Could not save picture rotations: ' + err.message;
+  } finally {
+    rotationSaving = false;
+    updateRotationControls();
+  }
+}
+$('rotateLeft').onclick = () => rotateSelected(-90);
+$('rotateRight').onclick = () => rotateSelected(90);
+
 function renderGrid() {
   const model = models[settings.deckModel];
   const grid = $('grid');
   $('layoutModel').textContent = model.name.split(' (')[0];
   grid.style.setProperty('--key-columns', model.columns);
   grid.innerHTML = '';
+  const multi = $('multiRotate').checked;
+  for (const key of rotationKeys) {
+    if (key >= model.keyCount) rotationKeys.delete(key);
+  }
+  updateRotationControls();
   for (let k = 0; k < model.keyCount; k++) {
     const b = getButton(k);
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.className = 'layout-key';
     cell.classList.toggle('last-pressed', status.lastPressed === k);
-    cell.setAttribute('aria-pressed', String(editKind === 'deck' && k === selected));
+    cell.setAttribute('aria-pressed', String(multi ? rotationKeys.has(k) : editKind === 'deck' && k === selected));
     const a = b.action;
     let action = ACTION_LABEL[a.type] || '';
     if (a.type.startsWith('preset')) action += ' ' + (a.preset ?? '');
@@ -67,6 +124,13 @@ function renderGrid() {
       <img src="/api/preview/${k}?v=${previewVer}" alt="">
       <strong>${esc(b.label || 'Blank key')}</strong><span class="key-action">${esc(action)}</span>`;
     cell.onclick = () => {
+      if (multi) {
+        if (rotationKeys.has(k)) rotationKeys.delete(k);
+        else rotationKeys.add(k);
+        cell.setAttribute('aria-pressed', String(rotationKeys.has(k)));
+        updateRotationControls();
+        return;
+      }
       selected = k;
       editKind = 'deck';
       for (const key of grid.children) key.setAttribute('aria-pressed', String(key === cell));
@@ -84,6 +148,10 @@ function renderEditor() {
   $('bSymbol').value = b.symbol || '';
   $('bColor').value = b.color || '#111111';
   $('bTextColor').value = b.textColor || '#ffffff';
+  $('pictureRotation').hidden = !b.image;
+  $('textAngle').value = String(b.textRotation || 0);
+  $('videoAngle').value = String(b.videoRotation || 0);
+  $('bRotation').value = String(b.imageRotation || 0);
   $('imageName').textContent = b.image ? ('Current picture: ' + b.image) : 'No picture — solid color is used';
   $('bPreview').src = editKind === 'numpad' ? `/api/numpad-preview/${padSelected}?v=${previewVer}` : `/api/preview/${selected}?v=${previewVer}`;
   $('bActionType').value = b.action.type || 'none';
@@ -116,6 +184,7 @@ function renderEditor() {
 function camCaps() { return capabilities[settings.camera.type] || capabilities['ptzoptics-http'] || []; }
 function actionAllowed(type) {
   const caps = camCaps();
+  if (type === 'video-key') return true;
   if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-') || type.startsWith('atem-')) return true;
   if (type.startsWith('move-')) return caps.includes('move');
   if (type.startsWith('zoom-')) return caps.includes('zoom');
@@ -130,6 +199,10 @@ function refreshActionOptions() {
 }
 function updateActionRows() {
   const t = $('bActionType').value;
+  $('videoAngleRow').style.display = t === 'video-key' ? '' : 'none';
+  const backgroundColor = $('bColor');
+  backgroundColor.hidden = t === 'video-key';
+  backgroundColor.labels[0].style.display = backgroundColor.hidden ? 'none' : '';
   $('rowPreset').style.display = t.startsWith('preset') ? '' : 'none';
   $('rowAtem').style.display = (t === 'atem-program' || t === 'atem-preview') ? '' : 'none';
   $('rowPosition').style.display = t.startsWith('position') ? '' : 'none';
@@ -157,6 +230,9 @@ function updateActionRows() {
 function applyEditor(saveNow) {
   const b = currentButton();
   b.label = $('bLabel').value; b.symbol = $('bSymbol').value;
+  b.textRotation = Number($('textAngle').value);
+  b.videoRotation = Number($('videoAngle').value);
+  b.imageRotation = Number($('bRotation').value);
   b.color = $('bColor').value; b.textColor = $('bTextColor').value;
   b.action = { type: $('bActionType').value, preset: parseInt($('bPreset').value || '1', 10), panSpeed: parseInt($('bPanSpeed').value || '10', 10), tiltSpeed: parseInt($('bPanSpeed').value || '10', 10), speed: parseInt($('bSpeed').value || '5', 10),
     posPan: parseInt($('bPosPan').value || '0', 10), posTilt: parseInt($('bPosTilt').value || '0', 10), posZoom: parseInt($('bPosZoom').value || '0', 10),
@@ -388,6 +464,8 @@ $('dialPanel').addEventListener('change', ({ target }) => {
     try {
       const result = await api('/api/dials/' + target.name, { action });
       if (!result.ok) throw new Error(result.error || 'Save failed');
+      if (target.name === 'display') settings.strip.video = action === 'camera';
+      if (target.name === 'displayRotation') settings.strip.videoRotation = Number(action);
       target.dataset.saved = action;
       message.textContent = 'Assignment saved.';
     } catch (err) {
@@ -405,6 +483,8 @@ function applyStripToForm() {
     el.value = v || 'unused';
     if (![...el.options].some(o => o.value === el.value)) el.value = 'unused';
   };
+  set('stripDisplay', s.video ? 'camera' : 'labels');
+  set('stripDisplayRotation', String(s.videoRotation || 0));
   set('stripTap', s.tap);
   set('stripLongPress', s.longPress);
   set('stripSwipeLeft', s.swipeLeft);
