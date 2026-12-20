@@ -116,3 +116,4 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
   .button-workspace td { padding: 3px 0 8px; border: 0; }
   .button-workspace td:first-child { width: auto; padding-top: 8px; border-top: 1px solid var(--border); }
 }
+.livegrid { grid-template-columns: repeat(var(--deck-columns, 4), minmax(0, 1fr)); }

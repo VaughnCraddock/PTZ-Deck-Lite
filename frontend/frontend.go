@@ -21,7 +21,7 @@ func Editor(overrides string) http.HandlerFunc {
 		template.Must(page.Parse(overrides))
 	}
 	var body bytes.Buffer
-	if err := page.Execute(&body, nil); err != nil {
+	if err := page.Execute(&body, struct{ Web bool }{Web: overrides == ""}); err != nil {
 		panic(err)
 	}
 	return func(w http.ResponseWriter, r *http.Request) {
