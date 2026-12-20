@@ -104,9 +104,33 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 .button-workspace #applyBtn:hover { background: #124774; }
 .button-workspace #editor > p:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 0; }
 .button-workspace :is(button, select, input):focus-visible { outline: 3px solid #1776b8; outline-offset: 2px; }
-.button-workspace #dialPanel:not([hidden]) { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(185px, 100%), 1fr)); gap: 10px; }
-.button-workspace #dialPanel label { display: grid; gap: 4px; margin: 0; font-size: 13px; font-weight: 600; }
-.button-workspace #dialPanel p { grid-column: 1 / -1; margin: 0; }
+.button-workspace #dialPanel:not([hidden]) { display: flex; flex-wrap: wrap; gap: 10px; }
+.button-workspace #dialPanel label {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; max-width: 100%;
+  gap: 4px; margin: 0; font-size: 13px; font-weight: 600;
+}
+.button-workspace #dialPanel select { min-width: 0; width: auto; align-self: stretch; }
+.button-workspace #dialPanel p { flex-basis: 100%; margin: 0; }
+.dial-label { display: inline-flex; align-items: center; gap: 0.45em; }
+.dial-icon {
+  position: relative;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+  transform: rotate(35deg);
+}
+.dial-icon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 2px;
+  height: 45%;
+  background: currentColor;
+  transform: translateX(-50%);
+}
 #dialSaveState:empty { display: none; }
 @container (max-width: 590px) {
   .button-workspace #grid { gap: 5px; padding-inline: 8px; }
