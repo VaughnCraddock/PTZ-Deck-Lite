@@ -207,20 +207,31 @@ func renderButton(b *models.Button, size int, highlighted bool) *image.NRGBA {
 		dst = background
 	}
 	if highlighted {
-		gold := color.NRGBA{255, 215, 0, 255}
-		for t := 0; t < 6; t++ {
-			// border inset 3px, stroke 6px total
-			for x := 3; x < size-3; x++ {
-				dst.SetNRGBA(x, 3+t, gold)
-				dst.SetNRGBA(x, size-4-t, gold)
+		paintHeldRing(dst)
+	}
+
+	return dst
+}
+
+// Blend a feathered lavender-to-gold ring over the key artwork.
+func paintHeldRing(dst *image.NRGBA) {
+	size := float64(dst.Bounds().Dx())
+	center := size / 2
+	radius := size * .42
+	width := math.Max(1.5, size*.026)
+	layer := image.NewNRGBA(dst.Bounds())
+	for y := 0; y < int(size); y++ {
+		for x := 0; x < int(size); x++ {
+			dx, dy := float64(x)+.5-center, float64(y)+.5-center
+			edge := math.Abs(math.Hypot(dx, dy)-radius) / width
+			if edge >= 1 {
+				continue
 			}
-			for y := 3; y < size-3; y++ {
-				dst.SetNRGBA(3+t, y, gold)
-				dst.SetNRGBA(size-4-t, y, gold)
-			}
+			t := math.Max(0, math.Min(1, .5+(dx+dy)/(2.8*radius)))
+			layer.SetNRGBA(x, y, color.NRGBA{uint8(182 + 56*t), uint8(149 + 53*t), uint8(234 - 88*t), uint8(215 * (1 - edge*edge))})
 		}
 	}
-	return dst
+	draw.Draw(dst, dst.Bounds(), layer, image.Point{}, draw.Over)
 }
 
 // drawCentered draws text centred horizontally with its baseline at y.

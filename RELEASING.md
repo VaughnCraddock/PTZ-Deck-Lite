@@ -15,3 +15,15 @@ Vaughn's rule, set during the Kingdom Hall session on 2026-12-04:
 - Applies from the next build after 2026-12-04. The Dec 4 builds
   (visca-ip, buttonfix, features, log, jwfix, jwfix2) predate the rule
   and stay as they are — Vaughn said not to redo them.
+
+## Microsoft Store package
+
+From an x64 Visual Studio Developer PowerShell with Go, the C++ build tools, and the Windows SDK installed, run the following from the repository root. Substitute the identity name, publisher and publisher display name assigned in Partner Center.
+
+```powershell
+.\packaging\windows\build.ps1 -IdentityName 'YourPackageIdentity' -Publisher 'CN=YourPublisherId' -PublisherDisplayName 'Your Publisher' -Version 2.6.0.0
+```
+
+The script writes an unsigned x64 MSIX in `build`. For a release, supply the appropriate four-part version ending in zero. The package declares the full-trust desktop application and an initially disabled Windows sign-in task.
+
+On the first interactive launch, the app asks separately about continuing in the tray after the window closes and launching at Windows sign-in. Choosing Cancel defers that question until the next interactive launch. Windows Startup Apps and the app's Start on login setting control the sign-in task. With background operation enabled, the sign-in launch opens in the tray. With background operation declined, it opens the window.

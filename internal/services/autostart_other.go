@@ -20,3 +20,6 @@ func (unsupportedAutostart) Disable() error      { return errAutostartUnsupporte
 func (unsupportedAutostart) Current() (string, bool) {
 	return "", false
 }
+
+func hasPackageIdentity() bool       { return false }
+func configureStoreLaunch(bool) bool { return false }

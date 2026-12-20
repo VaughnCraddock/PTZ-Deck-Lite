@@ -696,7 +696,18 @@ function renderScanResults(results) {
 }
 
 async function refreshStatus() {
+  const previousDeck = status.deck;
   status = await api('/api/status');
+  if (status.deck.connected && models[status.deckModel] &&
+      (!previousDeck?.connected || previousDeck.modelId !== status.deck.modelId)) {
+    settings.deckModel = status.deckModel;
+    $('deckModel').value = status.deckModel;
+    selected = Math.min(selected, models[status.deckModel].keyCount - 1);
+    updateDialPanel();
+    renderGrid();
+    renderEditor();
+    renderLiveGrids();
+  }
   const deckTxt = status.deck.connected ? `Stream Deck connected: ${status.deck.model || 'device'} (${status.deck.keyCount || '?'} keys)` : 'No Stream Deck found — running in SIMULATION mode (buttons on this page still fire the camera via Test).';
   $('status').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''} ${status.message || ''}`;
   if (status.cameraType === ($('camType') ? $('camType').value : '')) renderCamPanel();
@@ -926,7 +937,13 @@ let previewAbort = null, previewObjectURL = '', activePreviewKey = null;
 
 function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 
+const touchSettingsLayout = matchMedia($('touchSettingsRules')?.media || 'not all');
+touchSettingsLayout.addEventListener('change', () => {
+  if (touchSettingsLayout.matches && currentView === 'settings') showView('dashboard');
+});
+
 async function showView(name) {
+  if (name === 'settings' && touchSettingsLayout.matches) name = 'dashboard';
   currentView = name;
   for (const v of ['dashboard', 'buttons', 'settings']) {
     $('view-' + v).hidden = v !== name;
@@ -981,6 +998,7 @@ function webKeyUp(k) {
   if (!heldKeys.delete(k)) return;
   api('/api/key', { index: k, down: false }).catch(() => {});
   stopHB();
+  markLiveActive();
 }
 function releaseAllKeys() { [...heldKeys].forEach(webKeyUp); }
 window.addEventListener('blur', releaseAllKeys);
@@ -991,6 +1009,7 @@ function markLiveActive() {
   const sw = (status && status.switcher) || {};
   document.querySelectorAll('.livecell').forEach(c => {
     const k = parseInt(c.dataset.key, 10);
+    c.classList.toggle('held', heldKeys.has(k));
     c.classList.toggle('active', status.lastPressed === k);
     // ATEM tally frames (v2.1.0): red while this button's input is
     // on air, green while it is in preview — same meaning as the
@@ -1019,7 +1038,7 @@ function buildLiveGrid(el) {
     const cell = document.createElement('div');
     cell.className = 'cell livecell';
     cell.dataset.key = k;
-    cell.innerHTML = `<img src="/api/preview/${k}?v=${previewVer}" alt=""><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}</div>`;
+    cell.innerHTML = `<span class="live-art"><img src="/api/preview/${k}?v=${previewVer}" alt=""></span><div>#${k + 1}</div><div>${esc(b.label || '(blank)')}</div><div>${ACTION_LABEL[b.action.type] || ''}</div>`;
     cell.addEventListener('pointerdown', (e) => { e.preventDefault(); cell.setPointerCapture(e.pointerId); webKeyDown(k); });
     const up = (e) => { e.preventDefault(); webKeyUp(k); };
     cell.addEventListener('pointerup', up);

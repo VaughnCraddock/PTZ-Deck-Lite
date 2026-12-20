@@ -34,11 +34,12 @@ var EditorModels = map[string]EditorModel{
 //	    16-byte header in 1024-byte reports, gen1 brightness report.)
 //	Gen1 (BMP keys): original Stream Deck (0x0060) — two 8191-byte packets.
 type HwModel struct {
-	Name         string
-	Gen          int // 1 = BMP original, 2 = JPEG, 3 = BMP mini-style (gen1 header, 1024B packets)
-	KeyCount     int
-	IconSize     int
-	KeyDataStart int // byte offset of key states within the input report
+	UprightKeyJPEG bool // key JPEG uses the rendered orientation on this hardware
+	Name           string
+	Gen            int // 1 = BMP original, 2 = JPEG, 3 = BMP mini-style (gen1 header, 1024B packets)
+	KeyCount       int
+	IconSize       int
+	KeyDataStart   int // byte offset of key states within the input report
 	// DialCount / strip size (v2.3.0): only the Plus has encoders
 	// and an LCD strip today (800x100, one segment — definitions.js
 	// in the Node library). Zero means "no dials, no strip".
@@ -57,7 +58,7 @@ var HwModels = map[uint16]HwModel{
 	0x006d: {Name: "Stream Deck", Gen: 2, KeyCount: 15, IconSize: 72, KeyDataStart: 4},
 	0x0080: {Name: "Stream Deck MK.2", Gen: 2, KeyCount: 15, IconSize: 72, KeyDataStart: 4},
 	0x00a5: {Name: "Stream Deck MK.2 (Scissor)", Gen: 2, KeyCount: 15, IconSize: 72, KeyDataStart: 4},
-	0x0084: {Name: "Stream Deck +", Gen: 2, KeyCount: 8, IconSize: 120, KeyDataStart: 4, DialCount: 4, LcdWidth: 800, LcdHeight: 100},
+	0x0084: {UprightKeyJPEG: true, Name: "Stream Deck +", Gen: 2, KeyCount: 8, IconSize: 120, KeyDataStart: 4, DialCount: 4, LcdWidth: 800, LcdHeight: 100},
 	0x009a: {Name: "Stream Deck Neo", Gen: 2, KeyCount: 8, IconSize: 96, KeyDataStart: 4},
 }
 

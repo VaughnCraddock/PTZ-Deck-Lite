@@ -67,14 +67,17 @@ type deckInfoT struct {
 }
 
 type deckT struct {
-	videoFrames map[int]bool // targets displaying a camera frame, protected by mu
-	mu          sync.Mutex
-	transport   hidTransport
-	hw          models.HwModel
-	info        deckInfoT
-	keyStates   []bool
-	onKey       func(key int, phase string)
-	onDial      func(ev dialEvent)
+	videoBase    map[int]*image.NRGBA // clean frame to restore on release, even if capture stalls
+	uiHolds      map[int]map[string]time.Time
+	pulsePainted map[int]bool
+	videoFrames  map[int]bool // targets displaying a camera frame, protected by mu
+	mu           sync.Mutex
+	transport    hidTransport
+	hw           models.HwModel
+	info         deckInfoT
+	keyStates    []bool
+	onKey        func(key int, phase string)
+	onDial       func(ev dialEvent)
 	// Key events go through one queue goroutine so presses are handled in
 	// the order they happened (a down always precedes its up), while the
 	// USB read loop never blocks on a slow camera command.
@@ -121,51 +124,54 @@ func (d *deckT) dispatchDial(ev dialEvent) {
 
 var deck = &deckT{info: deckInfoT{}}
 
-func (d *deckT) connect(onKey func(key int, phase string)) {
-	d.onKey = onKey
-	if hidEnumerateFn == nil || hidOpenFn == nil {
-		fmt.Println("[deck] No HID support on this platform — simulation mode.")
-		return
+func (d *deckT) connect() bool {
+	if hidEnumerateFn == nil || hidOpenFn == nil || d.infoSnapshot().Connected {
+		return false
 	}
-	devices := hidEnumerateFn()
-	var chosen *hidDeviceInfo
-	var hw models.HwModel
-	for i, dev := range devices {
-		if dev.VendorID != models.ElgatoVendorID {
+	for _, dev := range hidEnumerateFn() {
+		hw, ok := models.HwModels[dev.ProductID]
+		if dev.VendorID != models.ElgatoVendorID || !ok {
 			continue
 		}
-		if m, ok := models.HwModels[dev.ProductID]; ok {
-			chosen = &devices[i]
-			hw = m
-			break
+		tr, err := hidOpenFn(dev.Path)
+		if err != nil {
+			continue
 		}
+		d.mu.Lock()
+		d.videoFrames = nil
+		d.pulsePainted = nil
+		d.videoBase = nil
+		d.uiHolds = nil
+		d.transport = tr
+		d.hw = hw
+		d.info = deckInfoT{Connected: true, Model: hw.Name, ModelID: fmt.Sprintf("%04x", dev.ProductID), KeyCount: hw.KeyCount, IconSize: hw.IconSize}
+		d.keyStates = make([]bool, hw.KeyCount)
+		d.mu.Unlock()
+		fmt.Printf("[deck] Connected: %s, %d LCD keys, icon %dpx\n", hw.Name, hw.KeyCount, hw.IconSize)
+		go func() {
+			tr.ReadLoop(d.handleReport)
+			// The read loop ending means the deck went away: nothing it
+			// was driving may be left moving (v2.3.0 dead-man rule).
+			d.mu.Lock()
+			held := append([]bool(nil), d.keyStates...)
+			d.keyStates = nil
+			d.mu.Unlock()
+			for key, down := range held {
+				if down {
+					d.dispatch(key, "up")
+				}
+			}
+			dialEngineProd.StopAll("deck disconnected")
+			d.mu.Lock()
+			tr.Close()
+			d.transport = nil
+			d.info = deckInfoT{}
+			d.hw = models.HwModel{}
+			d.mu.Unlock()
+		}()
+		return true
 	}
-	if chosen == nil {
-		fmt.Println("[deck] No Stream Deck found — simulation mode. Plug one in and restart.")
-		return
-	}
-	tr, err := hidOpenFn(chosen.Path)
-	if err != nil {
-		// A failed open is a conflict signal too (spec point 2):
-		// something may be holding the deck that the startup
-		// check did not catch — an app outside the known list,
-		// or one started after the check. Say so plainly AND log
-		// it (logf, not just stdout): the GUI build has no
-		// console, so a Printf here would be invisible.
-		logf("[deck] Could not open the Stream Deck — another app may be holding it (for example the Elgato software, an app the startup check does not know, or one started after the check). Simulation mode. %v", err)
-		return
-	}
-	d.transport = tr
-	d.hw = hw
-	d.info = deckInfoT{Connected: true, Model: hw.Name, ModelID: fmt.Sprintf("%04x", chosen.ProductID), KeyCount: hw.KeyCount, IconSize: hw.IconSize}
-	d.keyStates = make([]bool, hw.KeyCount)
-	fmt.Printf("[deck] Connected: %s, %d LCD keys, icon %dpx\n", hw.Name, hw.KeyCount, hw.IconSize)
-	go func() {
-		tr.ReadLoop(d.handleReport)
-		// The read loop ending means the deck went away: nothing it
-		// was driving may be left moving (v2.3.0 dead-man rule).
-		dialEngineProd.StopAll("deck disconnected")
-	}()
+	return false
 }
 
 func (d *deckT) handleReport(rep []byte) {
@@ -231,7 +237,7 @@ func (d *deckT) keyHeld(key int) bool {
 	return d.keyStates[key]
 }
 
-func (d *deckT) infoSnapshot() deckInfoT { return d.info }
+func (d *deckT) infoSnapshot() deckInfoT { d.mu.Lock(); defer d.mu.Unlock(); return d.info }
 
 // fillKey sends one rendered key image, encoded per model generation.
 // fillKey encodes one rendered key for this deck's generation and
@@ -239,7 +245,10 @@ func (d *deckT) infoSnapshot() deckInfoT { return d.info }
 func (d *deckT) fillKey(key int, img image.Image) error {
 	switch d.hw.Gen {
 	case 2:
-		jpegData := encodeJPEG(rotate180(img.(image.Image)), 85)
+		if !d.hw.UprightKeyJPEG {
+			img = rotate180(img)
+		}
+		jpegData := encodeJPEG(img, 85)
 		return d.writeChunked(jpegData, func(pkt []byte, part int, isLast bool, bodyLen int) {
 			pkt[0] = 0x02
 			pkt[1] = 0x07
@@ -344,11 +353,11 @@ func (d *deckT) repaint(s *models.Settings, activeKey int) (res map[string]any) 
 		}
 		d.mu.Unlock()
 	}()
+	d.mu.Lock()
+	defer d.mu.Unlock()
 	if d.transport == nil {
 		return map[string]any{"ok": false, "simulation": true}
 	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
 	_ = d.setBrightness(s.Brightness)
 	size := d.hw.IconSize
 	for k := 0; k < d.hw.KeyCount; k++ {
@@ -357,7 +366,13 @@ func (d *deckT) repaint(s *models.Settings, activeKey int) (res map[string]any) 
 			continue
 		}
 		delete(d.videoFrames, k)
-		img := renderKeyImage(b, size, k == activeKey)
+		delete(d.videoBase, k)
+		img := renderKeyImage(b, size, false)
+		if d.displayHeld(k, time.Now()) {
+			d.markPulse(k)
+			paintHeldRing(img)
+			paintHeldPulse(img, time.Now())
+		}
 		if err := d.fillKey(k, img); err != nil {
 			return map[string]any{"ok": false, "error": err.Error()}
 		}
@@ -393,9 +408,6 @@ func (d *deckT) fillLcd(img image.Image) error {
 // settings — used when a dial's fine-mode indicator flips, which is
 // not a full settings change. No-op on decks without a strip.
 func (d *deckT) repaintStrip() {
-	if d.transport == nil || d.hw.LcdWidth == 0 {
-		return
-	}
 	stateMu.Lock()
 	s := settings
 	stateMu.Unlock()
@@ -404,6 +416,9 @@ func (d *deckT) repaintStrip() {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.transport == nil || d.hw.LcdWidth == 0 {
+		return
+	}
 	if s.Strip.Video && d.videoFrames[videoStripTarget] {
 		return
 	}

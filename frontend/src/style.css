@@ -17,7 +17,22 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 #viewNav .viewbtn.active { background: #0b3b4d; color: #fff; }
 .livegrid { display: grid; gap: 8px; margin: 12px 0; max-width: 720px; }
 .livecell { touch-action: none; user-select: none; -webkit-user-select: none; }
-.livecell.active { outline: 3px solid #e9b222; background: #fff8d6; }
+.livecell { position: relative; }
+.livecell.held::after {
+  content: ""; position: absolute; top: 8px; right: 8px; pointer-events: none;
+  width: 12px; height: 12px; border-radius: 50%; background: #329eff;
+  border: 2px solid #14417c; animation: held-pulse 250ms ease-in-out infinite alternate;
+}
+@keyframes held-pulse { from { transform: scale(.65); } to { transform: scale(1.15); } }
+@media (prefers-reduced-motion: reduce) { .livecell.held::after { animation: none; } }
+.livecell.active { outline: none; }
+.live-art { position: relative; display: inline-block; max-width: 100%; }
+.live-art img { margin: 0; }
+.livecell.held .live-art::after {
+  content: ""; position: absolute; inset: 6%; pointer-events: none; border-radius: 50%;
+  background: linear-gradient(135deg, #b695ea, #eeca92);
+  mask: radial-gradient(closest-side, transparent 85%, #000c 92%, transparent 100%);
+}
 #dashVideo, #dashSnap { max-width: 480px; width: 100%; background: #000; }
 #statusCards fieldset { display: inline-block; vertical-align: top; min-width: 260px; max-width: 460px; }
 #settingsFooter { margin-top: 28px; color: #555; font-size: 12px; border-top: 1px solid #ccc; padding-top: 8px; }

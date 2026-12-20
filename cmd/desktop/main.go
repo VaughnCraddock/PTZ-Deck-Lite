@@ -28,7 +28,7 @@ func desktopHandler(controller http.Handler) http.Handler {
 	return mux
 }
 
-func runWindow(controller http.Handler, minimized bool, show, quit <-chan struct{}) error {
+func runWindow(controller http.Handler, minimized, background bool, show, quit <-chan struct{}) error {
 	app := application.New(application.Options{
 		Name:   "PTZ Deck Lite",
 		Icon:   assets.Icon192PNG,
@@ -40,7 +40,7 @@ func runWindow(controller http.Handler, minimized bool, show, quit <-chan struct
 		Title: "PTZ Deck Lite", Width: 1240, Height: 840, MinWidth: 640, MinHeight: 460,
 		Hidden: hasTray && minimized,
 	})
-	if hasTray {
+	if hasTray && background {
 		window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
 			e.Cancel()
 			window.Hide()
