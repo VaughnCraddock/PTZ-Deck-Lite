@@ -1,0 +1,1 @@
+body[data-web-ui] :is([data-view="settings"], .deck-settings, #view-settings) { display: none !important; }

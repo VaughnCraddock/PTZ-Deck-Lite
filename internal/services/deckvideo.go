@@ -21,13 +21,16 @@ const videoStripTarget = -1
 // Keep one camera reader for all always-on key displays.
 func runVideoKeys(ctx context.Context) {
 	for ctx.Err() == nil {
+		deck.mu.Lock()
+		hw := deck.hw
+		deck.mu.Unlock()
 		stateMu.Lock()
 		cam := settings.Camera
-		hasKeys := len(videoTargets(settings, deck.hw.KeyCount, deck.hw.LcdWidth > 0)) > 0
+		hasKeys := len(videoTargets(settings, hw.KeyCount, hw.LcdWidth > 0)) > 0
 		stateMu.Unlock()
 		delay := 200 * time.Millisecond
 		if hasKeys && (cam.USBPreview || previewKind(cam.PreviewURL) == "http") {
-			if err := streamDeckCamera(ctx, cam); err != nil && ctx.Err() == nil {
+			if err := streamDeckCamera(ctx, cam, hw); err != nil && ctx.Err() == nil {
 				logf("[deck] Key video unavailable: %v", err)
 				delay = 3 * time.Second
 			}
@@ -55,7 +58,7 @@ func videoTargets(s *models.Settings, count int, hasStrip bool) []videoTarget {
 	return targets
 }
 
-func streamDeckCamera(ctx context.Context, cam models.Camera) error {
+func streamDeckCamera(ctx context.Context, cam models.Camera, hw models.HwModel) error {
 	var session *usbSession
 	var seq uint64
 	if cam.USBPreview {
@@ -87,7 +90,7 @@ func streamDeckCamera(ctx context.Context, cam models.Camera) error {
 		stateMu.Lock()
 		var targets []videoTarget
 		if settings.Camera == cam {
-			targets = videoTargets(settings, deck.hw.KeyCount, deck.hw.LcdWidth > 0)
+			targets = videoTargets(settings, hw.KeyCount, hw.LcdWidth > 0)
 		}
 		stateMu.Unlock()
 		if len(targets) == 0 {
@@ -106,7 +109,7 @@ func streamDeckCamera(ctx context.Context, cam models.Camera) error {
 		}
 		for _, target := range targets {
 			rotation := target.rotation
-			w, h := deck.hw.IconSize, deck.hw.IconSize
+			w, h := hw.IconSize, hw.IconSize
 			if target.key == videoStripTarget {
 				w, h = stripWidth, stripHeight
 			}
@@ -123,7 +126,6 @@ func streamDeckCamera(ctx context.Context, cam models.Camera) error {
 			dest := image.Rect(0, 0, dw, dh).Add(image.Pt((w-dw)/2, (h-dh)/2))
 			draw.ApproxBiLinear.Scale(frame, dest, img, img.Bounds(), draw.Src, nil)
 			frame = rotateLayer(frame, rotation)
-			deck.mu.Lock()
 			stateMu.Lock()
 			assigned := settings.Strip.Video
 			if target.key != videoStripTarget {
@@ -131,10 +133,23 @@ func streamDeckCamera(ctx context.Context, cam models.Camera) error {
 				assigned = b.Action != nil && b.Action.Type == "video-key"
 			}
 			stateMu.Unlock()
+			deck.mu.Lock()
+			if deck.transport == nil || deck.hw != hw {
+				deck.mu.Unlock()
+				return nil
+			}
 			if assigned {
 				if target.key == videoStripTarget {
 					err = deck.fillLcd(frame)
 				} else {
+					if deck.videoBase == nil {
+						deck.videoBase = make(map[int]*image.NRGBA)
+					}
+					deck.videoBase[target.key] = frame
+					if deck.displayHeld(target.key, time.Now()) {
+						frame = heldVideoFrame(frame, time.Now())
+						deck.markPulse(target.key)
+					}
 					err = deck.fillKey(target.key, frame)
 				}
 				if err == nil {

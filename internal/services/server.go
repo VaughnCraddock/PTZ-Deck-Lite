@@ -241,11 +241,12 @@ func switcherStatusObj() map[string]any {
 func statusObj() map[string]any {
 	ready, msg := driverStatus(settings.Camera)
 	d := deck.infoSnapshot()
-	msgTop := "Simulation mode: no deck detected (editor + camera test still work). Restart after plugging a deck in."
+	msgTop := "Simulation mode: no deck detected (editor + camera test still work). Waiting for a Stream Deck to connect."
 	if d.Connected {
 		msgTop = "Deck live."
 	}
 	return map[string]any{
+		"deckModel":          settings.DeckModel,
 		"deck":               d,
 		"lastPressed":        lastPressed,
 		"lastCameraResult":   lastCameraResult,
@@ -284,6 +285,9 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 		lastPressed = keyIndex
 	}
 	stateMu.Unlock()
+	if source == "web" || source == "editor test" {
+		deck.uiHold(s, keyIndex, source, phase)
+	}
 	b := s.Button(keyIndex)
 	atype := "none"
 	if b.Action != nil && b.Action.Type != "" {
@@ -892,6 +896,7 @@ func (controller) KeyHeartbeat(w http.ResponseWriter, r *http.Request) {
 		key = body.Key
 	}
 	webKeyBeat(key, time.Now())
+	deck.uiHold(nil, key, "web", "heartbeat")
 	api.WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -1207,7 +1212,7 @@ func (controller) KeyPreview(w http.ResponseWriter, r *http.Request) {
 	if di := deck.infoSnapshot(); di.Connected {
 		size = di.IconSize
 	}
-	png := renderKeyPNG(settings.Button(key), size, key == lastPressed)
+	png := renderKeyPNG(settings.Button(key), size, false)
 	w.Header().Set("Content-Type", "image/png")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(200)

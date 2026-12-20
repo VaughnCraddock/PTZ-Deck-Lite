@@ -11,7 +11,8 @@
 <link rel="apple-touch-icon" href="/icon-192.png">
 {{block "desktopHead" .}}{{end}}
 <link rel="stylesheet" href="/theme.css">
-{{if .Web}}<link rel="stylesheet" href="/mobile.css" media="screen and (max-width: 800px), screen and (max-height: 500px) and (pointer: coarse)">{{end}}
+{{if .Web}}<link rel="stylesheet" href="/mobile.css" media="screen and (max-width: 800px), screen and (max-height: 500px) and (pointer: coarse)">
+<link id="touchSettingsRules" rel="stylesheet" href="/touch-settings.css" media="screen and (max-width: 800px), screen and (pointer: coarse), screen and (max-width: 1440px) and (any-pointer: coarse)">{{end}}
 </head>
 <body{{if .Web}} data-web-ui{{end}}>
 {{block "navigation" .}}<nav id="viewNav">

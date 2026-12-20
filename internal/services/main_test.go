@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"image"
 	"image/jpeg"
 	"net"
@@ -340,5 +341,125 @@ func TestRepaintPreservesVideoFrames(t *testing.T) {
 	s.Buttons[0].Action.Type = "none"
 	if result := d.repaint(s, 1); result["ok"] != true || len(d.videoFrames) != 0 {
 		t.Fatalf("video assignments were not released: %v", result)
+	}
+}
+
+type unplugTestTransport struct {
+	fakeTransport
+	unplug chan struct{}
+}
+
+func (t *unplugTestTransport) ReadLoop(func([]byte)) { <-t.unplug }
+
+func TestDeckOpenWarningOncePerDevice(t *testing.T) {
+	enumerate, open := hidEnumerateFn, hidOpenFn
+	defer func() { hidEnumerateFn, hidOpenFn = enumerate, open }()
+	logClear()
+	defer logClear()
+	devices := []hidDeviceInfo{
+		{Path: "first", VendorID: models.ElgatoVendorID, ProductID: 0x006c},
+		{Path: "second", VendorID: models.ElgatoVendorID, ProductID: 0x006c},
+	}
+	hidEnumerateFn = func() []hidDeviceInfo { return devices }
+	hidOpenFn = func(string) (hidTransport, error) { return nil, errors.New("busy") }
+	d := &deckT{}
+	for i := 0; i < 3; i++ {
+		if d.connect() {
+			t.Fatal("unexpected connection")
+		}
+	}
+	if got := len(logSnapshot()); got != 2 {
+		t.Fatalf("got %d warnings, want 2", got)
+	}
+	devices = devices[1:]
+	d.connect()
+	devices = append(devices, hidDeviceInfo{Path: "first", VendorID: models.ElgatoVendorID, ProductID: 0x006c})
+	d.connect()
+	if got := len(logSnapshot()); got != 3 {
+		t.Fatalf("got %d warnings after reconnection, want 3", got)
+	}
+}
+
+func TestDeckDiscoveryAfterLaunchAndReconnect(t *testing.T) {
+	enumerate, open := hidEnumerateFn, hidOpenFn
+	defer func() { hidEnumerateFn, hidOpenFn = enumerate, open }()
+	var devices []hidDeviceInfo
+	hidEnumerateFn = func() []hidDeviceInfo { return devices }
+	var tr *unplugTestTransport
+	hidOpenFn = func(string) (hidTransport, error) {
+		tr = &unplugTestTransport{unplug: make(chan struct{})}
+		return tr, nil
+	}
+	d := &deckT{}
+	if d.connect() {
+		t.Fatal("connected without hardware")
+	}
+	devices = []hidDeviceInfo{{Path: "fake", VendorID: models.ElgatoVendorID, ProductID: 0x006c}}
+	for i := 0; i < 2; i++ {
+		if !d.connect() || !d.infoSnapshot().Connected || d.connect() {
+			t.Fatal("expected exactly one active connection")
+		}
+		close(tr.unplug)
+		deadline := time.Now().Add(time.Second)
+		for d.infoSnapshot().Connected {
+			if time.Now().After(deadline) {
+				t.Fatal("unplug was not detected")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
+
+func TestPlusKeyOrientation(t *testing.T) {
+	for _, id := range []uint16{0x0084, 0x006c} {
+		ft := &fakeTransport{}
+		d := deckT{hw: models.HwModels[id], transport: ft}
+		size := d.hw.IconSize
+		img := image.NewGray(image.Rect(0, 0, size, size))
+		for i := 0; i < size*size/2; i++ {
+			img.Pix[i] = 255
+		}
+		if err := d.fillKey(0, img); err != nil {
+			t.Fatal(err)
+		}
+		var payload []byte
+		for _, pkt := range ft.writes {
+			n := int(binary.LittleEndian.Uint16(pkt[4:]))
+			payload = append(payload, pkt[8:8+n]...)
+		}
+		frame, err := jpeg.Decode(bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		top, _, _, _ := frame.At(size/2, size/4).RGBA()
+		bottom, _, _, _ := frame.At(size/2, 3*size/4).RGBA()
+		if (id == 0x0084 && top <= bottom) || (id == 0x006c && top >= bottom) {
+			t.Fatalf("incorrect key orientation for product %04x", id)
+		}
+	}
+}
+
+func TestUIHoldDrawsAndReleasesDeckRing(t *testing.T) {
+	ft := &fakeTransport{}
+	d := deckT{transport: ft, hw: models.HwModels[0x006c], keyStates: make([]bool, 32)}
+	s := &models.Settings{}
+	d.uiHold(s, 0, "web", "down")
+	if len(ft.writes) == 0 || !d.pulsePainted[0] {
+		t.Fatal("web press did not paint the key")
+	}
+	if d.keyHeld(0) {
+		t.Fatal("web press counted as a hardware press")
+	}
+	d.keyStates[0] = true
+	d.uiHold(s, 0, "web", "up")
+	if !d.pulsePainted[0] {
+		t.Fatal("web release erased a physical hold")
+	}
+	d.keyStates[0] = false
+	d.uiHold(s, 0, "editor test", "down")
+	ft.writes = nil
+	d.uiHold(s, 0, "editor test", "up")
+	if len(ft.writes) == 0 || d.pulsePainted[0] {
+		t.Fatal("release failed to restore artwork")
 	}
 }

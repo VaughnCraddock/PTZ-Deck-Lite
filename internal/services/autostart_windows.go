@@ -20,7 +20,12 @@ const (
 
 type windowsAutostart struct{}
 
-func newPlatformAutostart() autostartManager { return windowsAutostart{} }
+func newPlatformAutostart() autostartManager {
+	if hasPackageIdentity() {
+		return packagedStartup{}
+	}
+	return windowsAutostart{}
+}
 
 func (windowsAutostart) Enable(command string) error {
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, autostartRunKeyPath, registry.SET_VALUE)

@@ -14,7 +14,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "3.0.0"
+const appVersion = "3.1.0"
 
 // minimizedArg is passed ONLY by the start-on-login entry
 // (autostart.go): the app starts exactly as usual — tray icon, web
@@ -38,7 +38,7 @@ func parseLaunchArgs(args []string) (restartWait bool, minimized bool) {
 }
 
 // DesktopWindow owns the native event loop until the window or controller quits.
-type DesktopWindow func(controller http.Handler, minimized bool, show, quit <-chan struct{}) error
+type DesktopWindow func(controller http.Handler, minimized, background bool, show, quit <-chan struct{}) error
 
 func RunDesktop(args []string, window DesktopWindow) error {
 	err := run(context.Background(), window, args)
@@ -102,7 +102,10 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	writeInstanceFile(settings.Port)
 	// Start on login self-heal (§8): if the setting is on, refresh
 	// the startup entry to this exe's current path.
-	if desktop {
+	background := true
+	if desktop && hasPackageIdentity() {
+		background = configureStoreLaunch(!minimized)
+	} else if desktop {
 		if exePath, err := executablePath(); err != nil {
 			if settings.StartOnLogin {
 				logf("[app] Start on login is on, but this app's own file path could not be found: %v", err)
@@ -120,14 +123,16 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// (dials.go) — rotation, presses and strip touches.
 	deck.onDial = dialEngineProd.handleEvent
 	dialEngineProd.strip = deck.repaintStrip
-	deck.connect(func(key int, phase string) { handleKey(key, phase, "deck") })
-	if d := deck.infoSnapshot(); d.Connected {
-		logf("[app] Deck connected: %s (%d keys)", d.Model, d.KeyCount)
-	} else {
-		logf("[app] Deck: simulation mode — no Stream Deck detected (editor + camera test still work)")
-	}
-	// If a real deck with a different grid size is attached, adopt it in the editor.
-	if d := deck.infoSnapshot(); d.Connected {
+	deck.onKey = func(key int, phase string) { handleKey(key, phase, "deck") }
+	discover := func() {
+		if !deck.connect() {
+			return
+		}
+		d := deck.infoSnapshot()
+		if !d.Connected {
+			return
+		}
+		stateMu.Lock()
 		var match *models.EditorModel
 		for _, m := range models.EditorModels {
 			mm := m
@@ -150,12 +155,30 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 			_ = store.Save(settings)
 			fmt.Printf("[deck] Editor model auto-set to %s\n", match.Name)
 		}
-		deck.repaint(settings, -1)
-		ctx, cancel := context.WithCancel(context.Background())
-		done := make(chan struct{})
-		go func() { defer close(done); runVideoKeys(ctx) }()
-		defer func() { cancel(); <-done }()
+		s := settings
+		stateMu.Unlock()
+		deck.repaint(s, -1)
 	}
+	discover()
+	deckCtx, stopDiscovery := context.WithCancel(context.Background())
+	var monitors sync.WaitGroup
+	monitors.Add(3)
+	go func() { defer monitors.Done(); deck.animateHeldKeys(deckCtx) }()
+	go func() { defer monitors.Done(); runVideoKeys(deckCtx) }()
+	go func() {
+		defer monitors.Done()
+		ticker := time.NewTicker(2 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-deckCtx.Done():
+				return
+			case <-ticker.C:
+				discover()
+			}
+		}
+	}()
+	defer func() { stopDiscovery(); monitors.Wait() }()
 	// Startup preset (Vaughn, 2026-12-04): as soon as the app starts,
 	// send the camera to the preset picked in the editor's "Startup
 	// preset" dropdown (preset 1 unless changed; 0 turns this off).
@@ -228,7 +251,7 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 			default:
 			}
 		}, requestQuit)
-		windowErr = window(routes(), minimized, show, quitCh)
+		windowErr = window(routes(), minimized && background, background, show, quitCh)
 	} else {
 		select {
 		case <-ctx.Done():

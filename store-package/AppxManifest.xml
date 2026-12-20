@@ -9,7 +9,7 @@
   <Identity
     Name="V.Craddock.PTZDeckLite"
     Publisher="CN=4EDCF1C9-F1E2-4C45-BFC1-D9A55F5799E1"
-    Version="3.0.0.0"
+    Version="3.1.0.0"
     ProcessorArchitecture="x64" />
 
   <Properties>
@@ -39,6 +39,9 @@
       </uap:VisualElements>
       <Extensions>
         <desktop:Extension Category="windows.fullTrustProcess" Executable="PTZ-Deck-Lite.exe" />
+        <desktop:Extension Category="windows.startupTask" Executable="PTZDeckStartup.exe" EntryPoint="Windows.FullTrustApplication">
+          <desktop:StartupTask TaskId="PTZDeckSignIn" Enabled="false" DisplayName="PTZ Deck Lite" />
+        </desktop:Extension>
       </Extensions>
     </Application>
   </Applications>
