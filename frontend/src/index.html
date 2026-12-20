@@ -318,11 +318,19 @@
       <span class="note">Aim the camera with the move/zoom buttons (Test), then Capture. Pan/tilt −100…100, zoom 0…100.</span>
     </td></tr>
     <tr id="rowSerial"><td>Serial command</td><td>
-      On press send <input id="bSerialDown" size="14" placeholder="FWD">
-      On release send <input id="bSerialUp" size="14" placeholder="STOP">
-      Format <select id="bSerialEnc"><option value="text">Text</option><option value="hex">Hex bytes</option></select>
-      Line ending <select id="bSerialEol"><option value="lf">LF (\n)</option><option value="crlf">CRLF</option><option value="none">None</option></select>
-      <span class="note">Mic stand: press FWD / release STOP raises while held; press REV / release STOP lowers. Leave release blank for one-shot commands.</span>
+      <div class="serial-commands">
+        <label>On press send
+          <select id="bSerialDown"><option value="">None</option><option value="FWD">FWD (raise)</option><option value="REV">REV (lower)</option><option value="STOP">STOP</option><option value="custom">Custom…</option></select>
+        </label>
+        <label id="bSerialDownCustomLabel" hidden>Custom press command <input id="bSerialDownCustom" type="text" autocomplete="off"></label>
+        <label>On release send
+          <select id="bSerialUp"><option value="">None</option><option value="FWD">FWD (raise)</option><option value="REV">REV (lower)</option><option value="STOP">STOP</option><option value="custom">Custom…</option></select>
+        </label>
+        <label id="bSerialUpCustomLabel" hidden>Custom release command <input id="bSerialUpCustom" type="text" autocomplete="off"></label>
+        <label>Format <select id="bSerialEnc"><option value="text">Text</option><option value="hex">Hex bytes</option></select></label>
+        <label>Line ending <select id="bSerialEol"><option value="lf">LF (\n)</option><option value="crlf">CRLF</option><option value="none">None</option></select></label>
+      </div>
+      <span class="note" id="serialCommandHelp">Mic stand: press FWD / release STOP raises while held; press REV / release STOP lowers. Choose None on release for one-shot commands. Use Custom for other commands or hex bytes. Hex mode sends preset commands as ASCII bytes without a line ending.</span>
     </td></tr>
     <tr id="rowOsc"><td>Custom OSC</td><td>
       Address <input id="bOscAddress" size="18" placeholder="/TRACKING">
@@ -481,6 +489,7 @@
 <footer id="settingsFooter">Made by Vaughn Craddock · vaughncraddock@gmail.com · <span id="footVersion"></span></footer>
 </div>
 <script src="components/number-pad.js"></script>
+<script src="components/serial-command.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -162,10 +162,11 @@ function renderEditor() {
   $('bPosZoom').value = b.action.posZoom ?? 0;
   $('bOscAddress').value = b.action.oscAddress || '';
   $('bOscArgs').value = b.action.oscArgs || '';
-  $('bSerialDown').value = b.action.serialDown || '';
-  $('bSerialUp').value = b.action.serialUp || '';
   $('bSerialEnc').value = b.action.serialEncoding || 'text';
   $('bSerialEol').value = b.action.serialEol || 'lf';
+  setSerialCommand('Down', b.action.serialDown || '', $('bSerialEnc').value);
+  setSerialCommand('Up', b.action.serialUp || '', $('bSerialEnc').value);
+  updateSerialFormat();
   $('bPanSpeed').value = b.action.panSpeed ?? 10;
   $('bSpeed').value = b.action.speed ?? 5;
   $('bNudge').checked = !!b.action.nudge;
@@ -237,7 +238,7 @@ function applyEditor(saveNow) {
   b.action = { type: $('bActionType').value, preset: parseInt($('bPreset').value || '1', 10), panSpeed: parseInt($('bPanSpeed').value || '10', 10), tiltSpeed: parseInt($('bPanSpeed').value || '10', 10), speed: parseInt($('bSpeed').value || '5', 10),
     posPan: parseInt($('bPosPan').value || '0', 10), posTilt: parseInt($('bPosTilt').value || '0', 10), posZoom: parseInt($('bPosZoom').value || '0', 10),
     oscAddress: $('bOscAddress').value, oscArgs: $('bOscArgs').value,
-    serialDown: $('bSerialDown').value, serialUp: $('bSerialUp').value, serialEncoding: $('bSerialEnc').value, serialEol: $('bSerialEol').value };
+    serialDown: readSerialCommand('Down', $('bSerialEnc').value), serialUp: readSerialCommand('Up', $('bSerialEnc').value), serialEncoding: $('bSerialEnc').value, serialEol: $('bSerialEol').value };
   if (b.action.type.startsWith('move') || b.action.type.startsWith('zoom') || b.action.type.startsWith('focus')) {
     if ($('bNudge').checked) {
       b.action.nudge = true;
@@ -768,6 +769,9 @@ async function init() {
 $('deckModel').onchange = () => { settings.deckModel = $('deckModel').value; updateDialPanel(); renderGrid(); };
 $('brightness').oninput = () => { $('brightnessVal').textContent = $('brightness').value + '%'; };
 $('bActionType').onchange = updateActionRows;
+$('bSerialDown').onchange = () => updateSerialCustom('Down');
+$('bSerialUp').onchange = () => updateSerialCustom('Up');
+$('bSerialEnc').onchange = updateSerialFormat;
 $('bWinAppA').onchange = updateActionRows;
 $('bWinAppB').onchange = updateActionRows;
 $('bWinPickA').onchange = () => winPickChanged('A');
