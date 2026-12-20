@@ -66,6 +66,9 @@ func previewStatusObj() map[string]any {
 	stateMu.Lock()
 	cam := settings.Camera
 	stateMu.Unlock()
+	if cam.USBPreview {
+		return map[string]any{"configured": cam.Device != "", "kind": "usb", "device": cam.Device, "url": "", "gateway": "USB camera on the controller PC"}
+	}
 	raw := strings.TrimSpace(cam.PreviewURL)
 	kind := previewKind(raw)
 	st := previewGW.state()
@@ -186,6 +189,10 @@ func (controller) PreviewSnapshot(w http.ResponseWriter, r *http.Request) {
 	stateMu.Lock()
 	cam := settings.Camera
 	stateMu.Unlock()
+	if cam.USBPreview {
+		serveUSBPreview(w, r, cam.Device, false)
+		return
+	}
 	raw := strings.TrimSpace(cam.PreviewURL)
 	switch previewKind(raw) {
 	case "http":
@@ -222,6 +229,10 @@ func (controller) PreviewStream(w http.ResponseWriter, r *http.Request) {
 	stateMu.Lock()
 	cam := settings.Camera
 	stateMu.Unlock()
+	if cam.USBPreview {
+		serveUSBPreview(w, r, cam.Device, true)
+		return
+	}
 	raw := strings.TrimSpace(cam.PreviewURL)
 	switch previewKind(raw) {
 	case "http":

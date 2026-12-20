@@ -14,11 +14,9 @@ package services
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -283,28 +281,6 @@ type uvcDevice struct {
 	Label string `json:"label"`
 }
 
-func uvcListDevices() []uvcDevice {
-	if runtime.GOOS != "linux" {
-		return []uvcDevice{}
-	}
-	ents, err := os.ReadDir("/dev")
-	if err != nil {
-		return []uvcDevice{}
-	}
-	var out []uvcDevice
-	re := regexp.MustCompile(`^video\d+$`)
-	for _, e := range ents {
-		if re.MatchString(e.Name()) {
-			out = append(out, uvcDevice{Path: "/dev/" + e.Name(), Label: "/dev/" + e.Name()})
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	if out == nil {
-		out = []uvcDevice{}
-	}
-	return out
-}
-
 func (uvcDriver) status(cam models.Camera) (bool, string) {
 	if runtime.GOOS == "linux" {
 		if strings.TrimSpace(cam.Device) != "" {
@@ -312,5 +288,8 @@ func (uvcDriver) status(cam models.Camera) (bool, string) {
 		}
 		return false, "Pick the camera /dev/video device."
 	}
-	return false, "UVC direct control needs Linux (v4l2-ctl). On Windows, HuddleCamHD/PTZOptics cameras are best driven with the VISCA serial driver."
+	if strings.TrimSpace(cam.UvcCommand) != "" {
+		return true, "Custom UVC control command configured."
+	}
+	return false, "For PTZ control, configure a custom UVC tool or use a supported VISCA connection."
 }

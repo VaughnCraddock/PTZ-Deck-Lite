@@ -178,6 +178,7 @@ type Camera struct {
 	// StreamPassword log into the STREAM when it differs from the
 	// control login; empty means "same as Username/Password".
 	PreviewURL     string `json:"previewUrl"`
+	USBPreview     bool   `json:"usbPreview,omitempty"`
 	StreamUsername string `json:"streamUsername"`
 	StreamPassword string `json:"streamPassword"`
 	OscHost        string `json:"oscHost"`

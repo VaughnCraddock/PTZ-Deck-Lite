@@ -123,6 +123,18 @@ func testCamera(cam models.Camera) cameraTestResult {
 			}
 			return finish(cameraTestResult{OK: true, Message: "UVC device present: " + dev})
 		}
+		if runtime.GOOS == "windows" && strings.HasPrefix(strings.ToUpper(cam.Device), `USB\`) {
+			devices, err := uvcListDevices()
+			if err != nil {
+				return finish(cameraTestResult{Message: "USB camera discovery failed: " + err.Error()})
+			}
+			for _, device := range devices {
+				if strings.EqualFold(device.Path, cam.Device) {
+					return finish(cameraTestResult{OK: true, Message: "USB camera detected: " + device.Label})
+				}
+			}
+			return finish(cameraTestResult{Message: "Selected USB camera is disconnected. Reconnect it or find USB cameras again."})
+		}
 		if strings.TrimSpace(cam.UvcCommand) != "" {
 			return finish(cameraTestResult{OK: true, Message: "UVC command template configured (device presence cannot be probed on this OS)"})
 		}

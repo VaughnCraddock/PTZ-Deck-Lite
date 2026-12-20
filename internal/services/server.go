@@ -511,6 +511,7 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	settings = &next
 	s := settings
 	stateMu.Unlock()
+	syncUSBPreview(false)
 	configureAtem()
 	deck.repaint(s, lastPressed)
 	// v2.5.0: the save may have flipped Number Pad Mode or
@@ -529,6 +530,13 @@ func (controller) Camera(w http.ResponseWriter, r *http.Request) {
 	_ = json.Unmarshal(api.ReadBody(r), &body)
 	stateMu.Lock()
 	next := settings.Camera
+	if raw, ok := body["usbPreview"]; ok {
+		if err := json.Unmarshal(raw, &next.USBPreview); err != nil {
+			stateMu.Unlock()
+			api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Invalid USB preview setting"})
+			return
+		}
+	}
 	if raw, ok := body["type"]; ok {
 		var t string
 		_ = json.Unmarshal(raw, &t)
@@ -581,6 +589,7 @@ func (controller) Camera(w http.ResponseWriter, r *http.Request) {
 	settings.Camera = models.MigrateCamera(next)
 	s := settings
 	stateMu.Unlock()
+	syncUSBPreview(false)
 	_ = store.Save(s)
 	ready, msg := driverStatus(s.Camera)
 	logf("[camera] Camera set: Type=%s — %s", s.Camera.Type, msg)
@@ -594,7 +603,12 @@ func (controller) SerialPorts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (controller) UVCDevices(w http.ResponseWriter, r *http.Request) {
-	api.WriteJSON(w, 200, map[string]any{"devices": uvcListDevices()})
+	devices, err := uvcListDevices()
+	if err != nil {
+		api.WriteJSON(w, 503, map[string]any{"error": err.Error(), "devices": []uvcDevice{}})
+		return
+	}
+	api.WriteJSON(w, 200, map[string]any{"devices": devices})
 }
 
 func (controller) CapturePosition(w http.ResponseWriter, r *http.Request) {
@@ -999,6 +1013,7 @@ func (controller) RestoreSettings(raw []byte) error {
 		logf("[app] Imported settings could not be saved (%v) — import rolled back, nothing was changed", err)
 		return err
 	}
+	syncUSBPreview(false)
 	configureAtem()
 	deck.repaint(s, lastPressed)
 	// v2.5.0: a restore can flip Number Pad Mode too — bring

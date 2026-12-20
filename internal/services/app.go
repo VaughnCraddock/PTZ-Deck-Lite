@@ -240,6 +240,7 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// same quit path, so the outgoing copy always unhooks before
 	// the incoming copy installs its own hook.
 	numPadProd.Shutdown()
+	syncUSBPreview(true)
 	shutdownWebServer()
 	// Single instance: remove this run's instance file BEFORE the
 	// deferred guard Release runs, so a waiting second copy never

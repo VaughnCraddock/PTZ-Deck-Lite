@@ -53,6 +53,15 @@ server-side only). The exe embeds the concept-3 icon + version info
 from `cmd/desktop/rsrc_windows_amd64.syso` (regenerate with goversioninfo from
 `cmd/desktop/versioninfo.json` + `assets/icons/ptz-deck-lite.ico`).
 
+## USB camera preview
+
+To use a USB camera for dashboard video, open **Settings → Camera**, enable
+**Use the selected USB camera for dashboard video**, click **Find USB cameras**,
+select a device, and click **Use this camera now**. The desktop dashboard and
+web viewers receive video from that camera on the controller PC. Clear the
+checkbox and apply again to use the saved preview URL. Windows uses its native
+camera APIs. Linux needs `ffmpeg` on the controller's PATH for USB preview.
+
 ## Source layout
 
 | Directory | Contents |

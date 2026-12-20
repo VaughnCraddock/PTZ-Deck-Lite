@@ -37,7 +37,7 @@ func PublicCamera(c models.Camera) map[string]any {
 		"oscHost": c.OscHost, "oscPort": c.OscPort,
 		"addrPosition": c.AddrPosition, "addrXY": c.AddrXY, "addrZoom": c.AddrZoom,
 		"addrCenter": c.AddrCenter, "addrPos": c.AddrPos, "addrStore": c.AddrStore,
-		"previewUrl": StripUserinfo(c.PreviewURL), "streamUsername": c.StreamUsername,
+		"previewUrl": StripUserinfo(c.PreviewURL), "usbPreview": c.USBPreview, "streamUsername": c.StreamUsername,
 		"streamPasswordSet": c.StreamPassword != "",
 	}
 }

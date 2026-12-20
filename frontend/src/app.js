@@ -200,6 +200,7 @@ function collectCamera() {
     c.username = $('onfUser').value; c.password = $('onfPass').value;
   }
   c.previewUrl = $('camPreviewUrl').value.trim();
+  c.usbPreview = $('camUsbPreview').checked;
   c.streamUsername = $('camStreamUser').value;
   c.streamPassword = $('camStreamPass').value;
   // Each camera type's own panel wins for its credentials: the ONVIF
@@ -211,7 +212,7 @@ function collectCamera() {
   c.comPort = $('camComPortCustom').value.trim() || $('camComPort').value || '';
   c.baud = parseInt($('camBaud').value || '9600', 10);
   c.address = parseInt($('camAddress').value || '1', 10);
-  c.device = $('camDeviceCustom').value.trim() || $('camDevice').value || '';
+  c.device = $('camDeviceCustom').value.trim();
   c.oscHost = $('camOscHost').value.trim() || '127.0.0.1';
   c.oscPort = parseInt($('camOscPort').value || '0', 10);
   c.addrPosition = $('camAddrPosition').value; c.addrXY = $('camAddrXY').value; c.addrZoom = $('camAddrZoom').value;
@@ -229,6 +230,9 @@ function applyCameraToForm() {
   $('camComPortCustom').value = c.comPort || ''; $('camAddress').value = c.address || 1;
   $('camBaud').value = String(c.baud || 9600);
   $('camDeviceCustom').value = c.device || '';
+  $('camUsbPreview').checked = !!c.usbPreview;
+  syncPreviewFields();
+  syncUsbPicker();
   $('camOscHost').value = c.oscHost || '127.0.0.1'; $('camOscPort').value = c.oscPort || '';
   $('camAddrPosition').value = c.addrPosition || '/POSITION'; $('camAddrXY').value = c.addrXY || '/XY';
   $('camAddrZoom').value = c.addrZoom || '/ZOOM'; $('camAddrCenter').value = c.addrCenter || '/CENTER';
@@ -249,7 +253,7 @@ function renderCamPanel() {
   const scan = $('scanPanel');
   if (scan) scan.style.display = ''; // v2: the protocol-aware scanner serves every camera type
   if (type === 'onvif') loadOnvifPresets();
-  if (status.cameraStatus && status.cameraType === type) $('camStatus').textContent = status.cameraStatus.message || '';
+  $('camStatus').textContent = status.cameraType === type ? (status.cameraStatus?.message || '') : '';
   refreshActionOptions();
 }
 async function loadPorts() {
@@ -261,13 +265,50 @@ async function loadPorts() {
     if (cur && (r.ports || []).some(x => x.path === cur)) { sel.value = cur; $('camComPortCustom').value = ''; }
   } catch (e) { /* serial listing optional */ }
 }
+let usbDevicesLoaded = false;
+
+function syncUsbPicker() {
+  const usb = $('camType').value === 'huddlecam-uvc' || $('camUsbPreview').checked;
+  $('usbCameraPicker').hidden = !usb;
+  $('camDevice').value = usb ? $('camDeviceCustom').value : '';
+  if ($('camDevice').selectedIndex < 0) $('camDevice').selectedIndex = 0;
+  if (usb && !usbDevicesLoaded) loadUvcDevices();
+}
+
+function syncPreviewFields() {
+  const usb = $('camUsbPreview').checked;
+  $('networkPreviewFields').hidden = usb;
+  $('usbPreviewHelp').hidden = !usb;
+}
+
 async function loadUvcDevices() {
+  const button = $('findUsbCameras'), select = $('camDevice'), statusLine = $('usbScanStatus');
+  $('usbCameraPicker').hidden = false;
+  if (button.disabled) return;
+  button.disabled = true;
+  select.disabled = true;
+  statusLine.textContent = 'Looking for cameras on the controller PC…';
   try {
     const r = await api('/api/uvc-devices');
-    const sel = $('camDevice');
-    sel.innerHTML = '<option value="">— pick a device —</option>' + (r.devices || []).map(x => `<option value="${esc(x.path)}">${esc(x.label)}</option>`).join('');
-    if (!r.devices || !r.devices.length) sel.innerHTML = '<option value="">No /dev/video devices listed</option>';
-  } catch (e) { /* optional */ }
+    if (r.error || !Array.isArray(r.devices)) throw new Error(r.error || 'Invalid device list');
+    select.replaceChildren(new Option('Choose a camera', ''));
+    for (const device of r.devices) {
+      const duplicate = r.devices.some(other => other.path !== device.path && other.label === device.label);
+      select.add(new Option(duplicate ? `${device.label} (${device.path})` : device.label, device.path));
+    }
+    const current = $('camType').value === 'huddlecam-uvc' || $('camUsbPreview').checked ? $('camDeviceCustom').value : '';
+    select.value = r.devices.some(device => device.path === current) ? current : '';
+    select.disabled = !r.devices.length;
+    statusLine.textContent = r.devices.length
+      ? `Found ${r.devices.length} camera${r.devices.length === 1 ? '' : 's'} on the controller PC.`
+      : 'No cameras found. Connect the camera to the controller PC and search again.';
+    usbDevicesLoaded = true;
+  } catch (err) {
+    usbDevicesLoaded = false;
+    statusLine.textContent = 'Could not list USB cameras: ' + err.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 // ---- ATEM switcher form (v2.1.0) ----
@@ -597,7 +638,7 @@ async function init() {
   applyDialsToForm();
   applyCameraToForm();
   applySwitcherToForm();
-  loadPorts(); loadUvcDevices();
+  loadPorts();
   // serial-device port list mirrors the VISCA port list
   try {
     const r = await api('/api/serial-ports');
@@ -671,7 +712,19 @@ $('useCamNow').onclick = async () => {
   const r = await postCameraNow();
   $('camTestResult').textContent = r.ok ? '✔ Camera updated — effective immediately, no restart. ' + ((r.cameraStatus && r.cameraStatus.message) || '') : ('Could not set camera: ' + r.error);
 };
-$('camType').onchange = () => { settings.camera.type = $('camType').value; renderCamPanel(); };
+$('findUsbCameras').onclick = loadUvcDevices;
+$('camUsbPreview').onchange = () => { syncPreviewFields(); syncUsbPicker(); };
+$('camType').onchange = () => { settings.camera.type = $('camType').value; syncUsbPicker(); renderCamPanel(); };
+$('camDevice').onchange = () => {
+  if (!$('camDevice').value) return;
+  $('camDeviceCustom').value = $('camDevice').value;
+  // A USB preview can accompany an existing network or serial PTZ connection.
+  if (!$('camUsbPreview').checked || ($('camType').value === 'ptzoptics-http' && !$('camIp').value.trim())) {
+    $('camType').value = 'huddlecam-uvc';
+  }
+  $('camType').onchange();
+};
+$('camDeviceCustom').oninput = syncUsbPicker;
 $('refreshPorts').onclick = loadPorts;
 $('captureBtn').onclick = async () => {
   await postCameraNow();
@@ -789,6 +842,7 @@ refreshLog();
 let currentView = 'dashboard';
 const heldKeys = new Set();
 let hbTimer = null, snapTimer = null, mseObj = null;
+let previewAbort = null, previewObjectURL = '', activePreviewKey = null;
 
 function esc(s) { return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
 
@@ -813,7 +867,9 @@ async function showView(name) {
       cameraTypes = data.cameraTypes || cameraTypes; capabilities = data.capabilities || capabilities;
     } catch (e) { /* keep what we have */ }
     renderLiveGrids();
-    if (name === 'dashboard') startPreview(); else stopPreview();
+    if (name === currentView) {
+      if (name === 'dashboard') startPreview(status.preview); else stopPreview();
+    }
   } else {
     stopPreview();
     // Settings view: load the FULL settings (passwords included)
@@ -938,9 +994,12 @@ function renderDash() {
     ? `<div><b>Model:</b> ${esc(d.model)}</div><div><b>Keys:</b> ${d.keyCount}</div><div><b>Icon size:</b> ${d.iconSize}px</div><div><b>Last repaint:</b> ${esc(d.lastRepaint || 'never')}${d.lastRepaintError ? ' — ' + esc(d.lastRepaintError) : ''}</div>`
     : '<div>Not detected — running in simulation mode. The web controls on this page still run the camera.</div>';
   const p = status.preview || {};
-  const prevHtml = p.configured
+  const prevHtml = p.kind === 'usb'
+    ? (p.configured ? '<div>USB camera on the controller PC.</div>' : '<div>Choose a USB camera in Settings.</div>')
+    : p.configured
     ? `<div><b>Stream:</b> ${esc(p.url)}</div><div><b>Gateway:</b> ${esc(p.gateway || '')}</div>`
     : '<div>No preview stream configured — set a Preview stream URL in Settings.</div>';
+  if (currentView === 'dashboard' && activePreviewKey !== null && activePreviewKey !== previewKey(p)) startPreview(p);
   const sw = status.switcher || {};
   const swWhere = sw.transport === 'usb' ? 'USB' : `${esc(sw.address)}:${sw.port}`;
   let swHtml;
@@ -993,7 +1052,9 @@ async function loadOnvifPresets() {
 
 // ---- preview: MSE for RTSP, MJPEG passthrough, snapshot fallback ----
 function previewFail(reason) {
+  const key = activePreviewKey;
   stopPreview();
+  activePreviewKey = key;
   $('dashVideo').style.display = 'none';
   $('dashSnap').style.display = 'none';
   $('previewMsg').textContent = 'Preview unavailable — ' + reason;
@@ -1007,7 +1068,7 @@ function startSnapPolling() {
   tick();
   snapTimer = setInterval(tick, 1500);
 }
-function startMSE() {
+function startMSE(signal) {
   const v = $('dashVideo');
   v.style.display = '';
   $('dashSnap').style.display = 'none';
@@ -1016,17 +1077,20 @@ function startMSE() {
     return;
   }
   mseObj = new MediaSource();
-  v.src = URL.createObjectURL(mseObj);
+  previewObjectURL = URL.createObjectURL(mseObj);
+  v.src = previewObjectURL;
   mseObj.addEventListener('sourceopen', async () => {
+    if (signal.aborted) return;
     let sb;
     try { sb = mseObj.addSourceBuffer('video/mp4; codecs="avc1.640028"'); }
     catch (e) { previewFail('this browser cannot play the converted stream'); return; }
     try {
-      const res = await fetch('/api/preview/stream');
+      const res = await fetch('/api/preview/stream', { signal });
       if (!res.ok || !res.body) throw new Error('stream answered ' + res.status);
       const reader = res.body.getReader();
       while (true) {
         const { done, value } = await reader.read();
+        if (signal.aborted) return;
         if (done) break;
         await new Promise((resolve) => {
           const attempt = () => {
@@ -1038,28 +1102,65 @@ function startMSE() {
         });
         if (v.paused) v.play().catch(() => {});
       }
-      previewFail('the stream ended');
+      if (!signal.aborted) previewFail('the stream ended');
     } catch (e) {
+      if (signal.aborted) return;
       // Fall back to snapshots if the camera offers them.
       try {
-        const s = await fetch('/api/preview/snapshot.jpg');
-        if (s.ok) { startSnapPolling(); return; }
+        const s = await fetch('/api/preview/snapshot.jpg', { signal });
+        if (s.ok && !signal.aborted) { startSnapPolling(); return; }
       } catch (e2) { /* fall through */ }
-      previewFail('the stream could not be read (' + e.message + ')');
+      if (!signal.aborted) previewFail('the stream could not be read (' + e.message + ')');
     }
   });
 }
-async function startPreview() {
+function previewKey(st) { return JSON.stringify([st.kind, st.device, st.url, st.configured]); }
+
+// Request complete frames so embedded webviews that buffer HTTP responses
+// can play the same controller feed as remote browsers.
+async function playUSBPreview(signal) {
+  const img = $('dashSnap');
+  $('dashVideo').style.display = 'none';
+  $('previewMsg').textContent = 'Opening USB camera…';
+  while (!signal.aborted) {
+    let delay = 80;
+    try {
+      const res = await fetch('/api/preview/snapshot.jpg', { signal, cache: 'no-store' });
+      if (!res.ok) throw new Error((await res.json()).error || 'Camera unavailable');
+      const blob = await res.blob();
+      if (signal.aborted) return;
+      const previous = previewObjectURL;
+      previewObjectURL = URL.createObjectURL(blob);
+      img.src = previewObjectURL;
+      img.style.display = '';
+      if (previous) URL.revokeObjectURL(previous);
+      $('previewMsg').textContent = 'Live USB video from the controller PC';
+    } catch (err) {
+      if (signal.aborted) return;
+      img.style.display = 'none';
+      $('previewMsg').textContent = 'USB preview unavailable — ' + err.message + '. Retrying…';
+      delay = 3000;
+    }
+    await new Promise(resolve => setTimeout(resolve, delay));
+  }
+}
+
+function startPreview(st) {
   stopPreview();
-  let st;
-  try { st = await api('/api/preview'); } catch (e) { return; }
+  if (!st) return;
+  activePreviewKey = previewKey(st);
+  previewAbort = new AbortController();
   if (!st.configured) {
     $('dashVideo').style.display = 'none';
-    $('previewMsg').textContent = 'No preview stream configured — set a Preview stream URL in Settings (the scanner can find it).';
+    $('previewMsg').textContent = st.kind === 'usb' ? 'Choose a USB camera in Settings.' : 'Choose a USB camera or enter a preview stream URL in Settings.';
+    return;
+  }
+  if (st.kind === 'usb') {
+    if (!document.hidden) playUSBPreview(previewAbort.signal);
     return;
   }
   $('previewMsg').textContent = 'Preview: ' + st.url + ' — ' + (st.gateway || '');
-  if (st.kind === 'rtsp') startMSE();
+  if (st.kind === 'rtsp') startMSE(previewAbort.signal);
   else if (st.kind === 'http') {
     // MJPEG streams play straight in an <img>; a still-image URL gets
     // polled by the same element. Try the stream first.
@@ -1071,13 +1172,23 @@ async function startPreview() {
   }
 }
 function stopPreview() {
+  activePreviewKey = null;
+  if (previewAbort) { previewAbort.abort(); previewAbort = null; }
   if (snapTimer) { clearInterval(snapTimer); snapTimer = null; }
   if (mseObj) { try { mseObj.endOfStream(); } catch (e) {} mseObj = null; }
   const v = $('dashVideo');
   if (v) { try { v.pause(); } catch (e) {} v.removeAttribute('src'); }
   const img = $('dashSnap');
-  if (img) img.removeAttribute('src');
+  if (img) { img.onerror = null; img.removeAttribute('src'); img.style.display = 'none'; }
+  if (previewObjectURL) { URL.revokeObjectURL(previewObjectURL); previewObjectURL = ''; }
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (currentView !== 'dashboard' || !status.preview) return;
+  if (document.hidden && status.preview.kind === 'usb') stopPreview();
+  if (!document.hidden && (status.preview.kind === 'usb' || activePreviewKey === null)) startPreview(status.preview);
+});
+window.addEventListener('pagehide', stopPreview);
 
 // ---- network access toggle (Settings view) ----
 async function wireNetAccess() {

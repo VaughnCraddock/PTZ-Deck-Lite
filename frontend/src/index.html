@@ -10,6 +10,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="apple-touch-icon" href="/icon-192.png">
 {{block "desktopHead" .}}{{end}}
+<link rel="stylesheet" href="/theme.css">
 </head>
 <body>
 {{block "navigation" .}}<nav id="viewNav">
@@ -52,7 +53,14 @@
   <label>Connection type
     <select id="camType"></select>
   </label>
+  <button type="button" id="findUsbCameras">Find USB cameras</button>
   <span id="camStatus" class="note"></span>
+  <div id="usbCameraPicker" hidden>
+    <label>Connected camera
+      <select id="camDevice"><option value="">Choose a camera</option></select>
+    </label>
+    <span class="note" id="usbScanStatus" role="status"></span>
+  </div>
 
   <div id="panel-ptzoptics-http" class="campanel">
     <label>IP <input id="camIp" size="14" placeholder="192.168.1.50"></label>
@@ -83,11 +91,8 @@
   </div>
 
   <div id="panel-huddlecam-uvc" class="campanel">
-    <label>USB camera device
-      <select id="camDevice"></select>
-    </label>
-    <label>or type it <input id="camDeviceCustom" size="14" placeholder="/dev/video0"></label>
-    <p class="note">Control travels down the same USB cable as the video (UVC). Full support on Linux via v4l2-ctl. On Windows there is no built-in UVC PTZ tool — for HuddleCamHD PTZ cameras use the VISCA serial type instead. UVC cameras don't store presets: each button stores a position (pan / tilt / zoom numbers).</p>
+    <label>Device ID or path <input id="camDeviceCustom" size="36" placeholder="Select a camera or enter its device ID"></label>
+    <p class="note">Choose a camera, then select <b>Use this camera now</b>. Linux supports USB PTZ through v4l2-ctl. On Windows, PTZ movement requires a configured UVC control tool or a separate VISCA connection.</p>
   </div>
 
   <div id="panel-obsbot-osc" class="campanel">
@@ -116,10 +121,14 @@
   </div>
 
   <div id="previewFields">
+    <label><input type="checkbox" id="camUsbPreview"> Use the selected USB camera for dashboard video</label>
+    <p id="usbPreviewHelp" class="note" hidden>Choose a camera connected to this PC using Find USB cameras. Apply the change with Use this camera now. Anyone viewing the dashboard can see this video.</p>
+    <div id="networkPreviewFields">
     <label>Preview stream URL <input id="camPreviewUrl" size="42" placeholder="rtsp://192.168.1.123:554/live/av1"></label>
     <label>Stream user <input id="camStreamUser" size="10"></label>
     <label>Stream password <input id="camStreamPass" size="10" type="password"></label>
     <p class="note">The preview feed the dashboard plays. The scanner can fill this in. Stream login is only needed when the video stream uses a different login than the camera control login — leave blank to reuse the camera login. This app fetches the stream itself and serves it to the page, so the login never appears in the browser.</p>
+    </div>
   </div>
   <p>
     <button id="useCamNow">Use this camera now</button>
