@@ -15,7 +15,7 @@ try {
  if ((go env GOARCH) -ne 'amd64' -or (go env GOOS) -ne 'windows') { throw 'Select Windows amd64 for the Store build.' }
  go build -buildvcs=false -tags production -ldflags '-s -w -H windowsgui' -o "$stage/PTZ-Deck-Lite.exe" ./cmd/desktop
  if ($LASTEXITCODE) { throw 'Desktop build failed.' }
- cl /nologo /std:c++17 /EHsc /MT "$PSScriptRoot/startup.cpp" "/Fo$stage/startup.obj" "/Fe$stage/PTZDeckStartup.exe" /link /subsystem:windows windowsapp.lib
+ cl /nologo /std:c++17 /EHsc /MT /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS "$PSScriptRoot/startup.cpp" "/Fo$stage/startup.obj" "/Fe$stage/PTZDeckStartup.exe" /link /subsystem:windows windowsapp.lib
  if ($LASTEXITCODE) { throw 'Startup helper build failed.' }
  Remove-Item -LiteralPath "$stage/startup.obj"
  [xml]$manifest = Get-Content -LiteralPath "$PSScriptRoot/AppxManifest.xml" -Raw
