@@ -254,6 +254,7 @@ func statusObj() map[string]any {
 		"cameraStatus":       camStatus{Ready: ready, Message: msg},
 		"camera":             api.PublicCamera(settings.Camera),
 		"cameraTest":         lastCameraTest(),
+		"moveSpeed":          moveSpeedSnapshot(),
 		"switcher":           switcherStatusObj(),
 		"preview":            previewStatusObj(),
 		"allowNetworkAccess": settings.AllowNetwork(),
@@ -281,6 +282,12 @@ func statusObj() map[string]any {
 func handleKey(keyIndex int, phase string, source string) ActionResult {
 	stateMu.Lock()
 	s := settings
+	cam, device, switcher := s.Camera, s.SerialDevice, s.Switcher
+	b := *s.Button(keyIndex)
+	if b.Action != nil {
+		action := *b.Action
+		b.Action = &action
+	}
 	if phase == "down" {
 		lastPressed = keyIndex
 	}
@@ -288,15 +295,14 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 	if source == "web" || source == "editor test" {
 		deck.uiHold(s, keyIndex, source, phase)
 	}
-	b := s.Button(keyIndex)
 	atype := "none"
 	if b.Action != nil && b.Action.Type != "" {
 		atype = b.Action.Type
 	}
 	logf("[key] #%d %s (%s) — label=%q action=%s", keyIndex+1, strings.ToUpper(phase), source, b.Label, atype)
 	ctx := &actionCtx{
-		serialDevice: s.SerialDevice,
-		switcher:     s.Switcher,
+		serialDevice: device,
+		switcher:     switcher,
 		savePosition: func(pos map[string]int) {
 			stateMu.Lock()
 			defer stateMu.Unlock()
@@ -316,7 +322,7 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 		return ActionResult{OK: true, Skipped: true}
 
 	} else {
-		result = runCameraAction(s.Camera, b.Action, phase, ctx)
+		result = runCameraAction(cam, b.Action, phase, ctx)
 	}
 	outcome := "OK"
 	if result.Skipped {
@@ -324,12 +330,12 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 	} else if !result.OK {
 		outcome = "FAIL"
 	}
-	line := fmt.Sprintf("[camera] #%d %s via %s -> %s: %s", keyIndex+1, phase, cameraTypeOf(s.Camera), targetDesc(s.Camera), outcome)
+	line := fmt.Sprintf("[camera] #%d %s via %s -> %s: %s", keyIndex+1, phase, cameraTypeOf(cam), targetDesc(cam), outcome)
 	if strings.HasPrefix(atype, "atem-") {
-		line = fmt.Sprintf("[switcher] #%d %s -> ATEM at %s: %s", keyIndex+1, phase, atemTargetAddress(s.Switcher), outcome)
+		line = fmt.Sprintf("[switcher] #%d %s -> ATEM at %s: %s", keyIndex+1, phase, atemTargetAddress(switcher), outcome)
 	}
 	if phase == "down" && (atype == "preset-recall" || atype == "preset-save") {
-		if note := presetMappingNote(s.Camera, b.Action.PresetOr(1)); note != "" {
+		if note := presetMappingNote(cam, b.Action.PresetOr(1)); note != "" {
 			line += " — " + note
 		}
 	}
@@ -344,9 +350,8 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 		stateMu.Lock()
 		lastCameraResult = &result
 		stateMu.Unlock()
-		if deck.infoSnapshot().Connected {
-			deck.repaint(s, keyIndex)
-		}
+		// Held-key animation updates the physical key. A full deck repaint
+		// here holds the HID lock and can delay another button's release.
 	}
 	return result
 }
@@ -870,11 +875,13 @@ func (controller) Key(w http.ResponseWriter, r *http.Request) {
 		key = *body.Key
 	}
 	if body.Down {
+		stateMu.Lock()
 		b := settings.Button(key)
 		atype := "none"
 		if b.Action != nil {
 			atype = b.Action.Type
 		}
+		stateMu.Unlock()
 		webKeyDown(key, atype, time.Now())
 		result := handleKey(key, "down", "web")
 		api.WriteJSON(w, 200, map[string]any{"ok": true, "camera": result})

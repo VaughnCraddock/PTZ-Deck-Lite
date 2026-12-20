@@ -1,0 +1,29 @@
+# PTZ Deck Lite - build the Windows startup helper (PTZDeckStartup.exe)
+name: Build startup helper
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build-helper:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repo
+        uses: actions/checkout@v4
+      - name: Compile PTZDeckStartup.exe with MSVC
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "MSVC C++ tools not found on this runner." }
+          $devCmd = Join-Path $vsPath "Common7\Tools\VsDevCmd.bat"
+          $cl = 'cl /nologo /std:c++17 /EHsc /MT /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS packaging\windows\startup.cpp ' + '/Fostartup.obj /FePTZDeckStartup.exe ' + '/link /subsystem:windows windowsapp.lib'
+          cmd /c "`"$devCmd`" -arch=x64 -host_arch=x64 && $cl"
+          if ($LASTEXITCODE -ne 0) { throw "Helper compile failed with exit code $LASTEXITCODE." }
+          Remove-Item startup.obj -ErrorAction SilentlyContinue
+      - name: Upload the helper as a downloadable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: PTZDeckStartup
+          path: PTZDeckStartup.exe
+          if-no-files-found: error

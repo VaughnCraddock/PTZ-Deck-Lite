@@ -37,7 +37,10 @@ var synthesizeKeyUp = func(key int) {
 func webKeyDown(key int, actionType string, now time.Time) {
 	webKeyMu.Lock()
 	defer webKeyMu.Unlock()
-	webHolds[key] = &webHold{key: key, momentary: models.IsMomentaryAction(actionType), lastBeat: now}
+	// A serial button may have a release command that stops the boom.
+	// Watch it even for one-shot buttons, whose empty release is a no-op.
+	hold := models.IsMomentaryAction(actionType) || actionType == "serial-send"
+	webHolds[key] = &webHold{key: key, momentary: hold, lastBeat: now}
 }
 
 func webKeyBeat(key int, now time.Time) {

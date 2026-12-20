@@ -4,6 +4,85 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.2.0 — 2026-12-20
+
+Version 3.2.0 ships Sam Sabin's 3.1.0 work (the section below:
+deck hot-plug, held-key lighting on the deck, the Stream Deck +
+picture correction, Settings hidden on the phone and tablet
+remote, and the Windows startup options) together with a new
+fine-control set for camera movement, added by Vaughn after a
+field session where micro-adjustments over the PTZOptics HTTP
+connection felt clunky. Your settings carry over unchanged, and
+nothing about your existing buttons changes until you assign
+the new actions below.
+
+- **Move speed buttons (Vaughn).** New button actions step the
+  move speed for the whole deck up or down, one step per press,
+  or hand speed back to each button's own setting. One control
+  now covers every move, zoom and focus button instead of
+  editing buttons one at a time. The Dashboard shows the
+  current speed. The speed is remembered only while the app
+  runs — it is not saved in your settings.
+- **Fine mode (Vaughn).** A toggle button: while fine mode is
+  on, every move button crawls at speed 2 for careful framing.
+  Press it again to go back to normal speed. Zoom and focus
+  are not slowed down by fine mode.
+- **Nudge buttons (Vaughn).** A nudge button moves the camera
+  one small, consistent step per tap — fine speed for a fifth
+  of a second, then an automatic stop, in all eight directions.
+- **One shared HTTP client for PTZOptics commands (Vaughn).**
+  Camera commands on the PTZOptics HTTP connection now go
+  through a single shared client instead of building one per
+  command. Honest note: testing during this work showed the
+  old per-command clients were already reusing connections
+  underneath (Go shares one connection pool by default), so
+  this is a tidy-up that makes the reuse explicit — it is
+  not a promised speed change.
+
+## v3.1.0 — 2026-12-20
+
+Version 3.1.0 is a smaller update on top of the 3.0 rebuild,
+contributed by Sam Sabin. It fixes how the app works with the
+deck hardware day to day, tidies the phone and tablet remote,
+and adds Windows startup options for packaged installs. Your
+settings carry over unchanged.
+
+- **Deck hot-plug (Sam Sabin).** A Stream Deck no longer has
+  to be plugged in before the app starts. Plug it in after
+  launch and it connects on its own, and the editor adopts its
+  model. Unplug it and any keys you are physically holding are
+  released and dial moves are stopped, the same dead-man rule
+  the app already applies to its own controls.
+- **Held keys light on the deck (Sam Sabin).** When you hold
+  a key from the web page or the editor, that key now lights
+  on the physical deck with a pulsing marker while it is held,
+  including on keys that are showing live video. What you see
+  on the deck now matches what your hand is doing on screen.
+- **Stream Deck + key pictures corrected (Sam Sabin).** Key
+  pictures were sent to the Stream Deck + rotated 180 degrees.
+  They are now sent upright.
+- **Settings hidden on phones and tablets (Sam Sabin).** The
+  web remote on a phone or tablet no longer shows the Settings
+  view; the Dashboard and Buttons views stay. It is a tidiness
+  filter for the small screen, not a lock: the settings are
+  still in the app on the PC, and a desktop browser still
+  shows the full page.
+- **Windows startup options (Sam Sabin).** In a packaged
+  install (the Microsoft Store build), the app can now ask,
+  once, whether it should start when you sign in to Windows
+  and whether closing its window should leave it running in
+  the notification area. The sign-in question only appears
+  when the startup helper program is present in the package,
+  and the Store package declares the startup task off by
+  default, so nothing starts at sign-in unless you say yes.
+  The portable build keeps using the existing start-on-login
+  setting.
+- **A log warning is back.** If a deck cannot be opened, the
+  app logs a plain note that another app may be holding it
+  (for example Elgato's Stream Deck software or Bitfocus
+  Companion). The note is logged once per deck, not on every
+  retry.
+
 ## v3.0.0 — 2026-12-20
 
 Version 3.0.0 is a rebuild of how the app is put together,

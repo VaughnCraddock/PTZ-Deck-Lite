@@ -3,7 +3,7 @@ param(
  [Parameter(Mandatory)][string]$IdentityName,
  [Parameter(Mandatory)][string]$Publisher,
  [Parameter(Mandatory)][string]$PublisherDisplayName,
- [version]$Version = '3.1.0.0'
+ [version]$Version = '3.2.0.0'
 )
 $ErrorActionPreference = 'Stop'
 if ($Version.Revision -ne 0) { throw 'Use a four-part Store version ending in .0.' }
@@ -15,7 +15,7 @@ try {
  if ((go env GOARCH) -ne 'amd64' -or (go env GOOS) -ne 'windows') { throw 'Select Windows amd64 for the Store build.' }
  go build -buildvcs=false -tags production -ldflags '-s -w -H windowsgui' -o "$stage/PTZ-Deck-Lite.exe" ./cmd/desktop
  if ($LASTEXITCODE) { throw 'Desktop build failed.' }
- cl /nologo /std:c++17 /EHsc /MT "$PSScriptRoot/startup.cpp" "/Fo$stage/startup.obj" "/Fe$stage/PTZDeckStartup.exe" /link /subsystem:windows windowsapp.lib
+ cl /nologo /std:c++17 /EHsc /MT /D_SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS "$PSScriptRoot/startup.cpp" "/Fo$stage/startup.obj" "/Fe$stage/PTZDeckStartup.exe" /link /subsystem:windows windowsapp.lib
  if ($LASTEXITCODE) { throw 'Startup helper build failed.' }
  Remove-Item -LiteralPath "$stage/startup.obj"
  [xml]$manifest = Get-Content -LiteralPath "$PSScriptRoot/AppxManifest.xml" -Raw

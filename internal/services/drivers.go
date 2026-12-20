@@ -59,6 +59,13 @@ type actionCtx struct {
 	serialDevice models.SerialDevice
 	switcher     models.Switcher
 	savePosition func(pos map[string]int)
+	// keepSpeeds (v3.2.0): the dial engine sets this — its
+	// synthetic actions carry per-detent speeds and their own
+	// fine state (dials.go), so the deck-level button speed
+	// state (movespeed.go) must not rewrite them. Button paths
+	// (deck keys, web keys, number pad, editor test) leave it
+	// false and get the deck-level resolution.
+	keepSpeeds bool
 }
 
 type driver interface {
@@ -98,6 +105,12 @@ func runCameraAction(cam models.Camera, a *models.Action, phase string, ctx *act
 	}()
 	if a != nil && a.Type == "serial-send" {
 		// Serial-device buttons bypass the camera entirely.
+		if ctx == nil {
+			return ActionResult{OK: false, Error: "No serial device configured"}
+		}
+		if err := serialDevicePortConflict(cam, ctx.serialDevice); err != nil {
+			return ActionResult{OK: false, Error: err.Error()}
+		}
 		return serialRunAction(ctx.serialDevice, a, phase)
 	}
 	if a != nil && (a.Type == "window-show" || a.Type == "window-toggle") {
@@ -110,7 +123,26 @@ func runCameraAction(cam models.Camera, a *models.Action, phase string, ctx *act
 		// freely on the same grid.
 		return runSwitcherAction(ctx.switcher, a, phase)
 	}
+	if a != nil && isSpeedControlType(a.Type) {
+		// Deck-level speed buttons (v3.2.0, movespeed.go) drive
+		// app state, not the camera — like the serial/window/ATEM
+		// bypasses above, they never reach a camera driver.
+		return runSpeedControl(a, phase)
+	}
 	d := drivers[cameraTypeOf(cam)]
+	if a != nil && isNudgeType(a.Type) {
+		// Nudge buttons (v3.2.0, movespeed.go): one tap = one
+		// small step at fine speed with an automatic stop, for
+		// every driver, from this one doorway.
+		return runNudgeAction(d, cam, a, phase, ctx)
+	}
+	if ctx == nil || !ctx.keepSpeeds {
+		// Deck-level speed resolution (v3.2.0, movespeed.go):
+		// swap in the effective speeds (fine mode / deck speed)
+		// on a copy of the action before anything below — the
+		// per-action nudge pulse included — reads them.
+		a = effectiveMoveAction(a)
+	}
 	// Fine nudge mode (v1.1.0): a movement button with Nudge on turns
 	// one tap into one tiny step — the drive command goes out, then
 	// the stop command follows automatically after PulseMs, and the
@@ -199,6 +231,20 @@ func httpQueries(a *models.Action) map[string]string {
 	return nil
 }
 
+// cameraHTTPClient is the ONE client every PTZOptics HTTP
+// command goes through (v3.2.0, Fine Control Spec change 3).
+// Honest note from the adversarial review (2026-12-20): the
+// previous per-command clients had a nil Transport, which
+// means they already shared Go's DefaultTransport — connections
+// were already pooled and reused between a move and its stop,
+// so this change does NOT measurably cut command latency. It
+// makes the reuse explicit (one named client, one pool) and
+// keeps it true if a custom transport is ever configured.
+// httpSend drains every response body, which is what lets the
+// transport reuse the connection. The per-command timeout is
+// unchanged.
+var cameraHTTPClient = &http.Client{Timeout: 2500 * time.Millisecond}
+
 func httpSend(cam models.Camera, query string) ActionResult {
 	if strings.TrimSpace(cam.IP) == "" {
 		return ActionResult{OK: false, Error: "No camera IP set in settings.json", Query: query}
@@ -215,8 +261,7 @@ func httpSend(cam models.Camera, query string) ActionResult {
 	if cam.Username != "" {
 		req.SetBasicAuth(cam.Username, cam.Password)
 	}
-	client := &http.Client{Timeout: 2500 * time.Millisecond}
-	resp, err := client.Do(req)
+	resp, err := cameraHTTPClient.Do(req)
 	if err != nil {
 		return ActionResult{OK: false, Error: err.Error(), Query: query}
 	}
