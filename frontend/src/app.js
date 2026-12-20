@@ -961,17 +961,16 @@ function renderDash() {
   document.dispatchEvent(new CustomEvent('ptz-status', { detail: status }));
   const deckTxt = d.connected ? `Stream Deck connected: ${d.model || 'device'} (${d.keyCount || '?'} keys)` : 'No Stream Deck found — web controls still work.';
   $('dashStatus').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''}`;
-  // The address comes from the server (status.lanURL): it is the
-  // PC's real LAN address, whereas location.hostname says
-  // "localhost" when this page was opened on the PC itself. The
-  // QR code encodes that same server-computed address.
+  const localHost = /^(localhost\.?|.*\.localhost\.?|127\..*|0\.0\.0\.0|\[::1\]|\[::\])$/i.test(location.hostname);
+  const hosted = document.body.hasAttribute('data-web-ui') && !localHost;
+  const remoteURL = hosted ? location.origin + '/' : status.lanURL;
   $('dashNet').textContent = status.allowNetworkAccess
-    ? `Network access ON — on phones/tablets on this network open ${status.lanURL || `http://${location.hostname}:${location.port || 8088}`}`
-    : 'Network access OFF — this PC only.';
+    ? (remoteURL ? 'Open on your phone or tablet: ' + remoteURL : 'No network address detected.')
+    : 'Network access OFF ? this PC only.';
   const qrWrap = $('dashQrWrap');
   if (qrWrap) {
-    if (status.allowNetworkAccess && status.lanURL) {
-      const src = '/api/qr.png?u=' + encodeURIComponent(status.lanURL);
+    if (status.allowNetworkAccess && remoteURL) {
+      const src = '/api/qr.png?' + (hosted ? 'origin=' : 'u=') + encodeURIComponent(remoteURL);
       const img = $('dashQr');
       if (img.getAttribute('src') !== src) img.src = src;
       qrWrap.style.display = '';

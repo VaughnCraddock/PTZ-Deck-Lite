@@ -1,34 +1,10 @@
-// qr.go — the Dashboard QR code (v2.2.0).
-//
-// The Dashboard shows the address a phone or tablet on the same
-// network should open. Typing "http://192.168.1.50:8088" on a
-// phone keyboard is exactly the kind of friction that stops an AV
-// brother mid-meeting, so the Dashboard also shows a QR code for
-// the same address (WEB-REMOTE-DESIGN.md asked for this from the
-// v2 requirements on): point a camera at it, the page opens.
-//
-// Two properties matter:
-//
-//   - The address is computed HERE, from the PC's own network
-//     interfaces — not in the browser from location.hostname,
-//     which says "localhost" when the page was opened on the PC
-//     itself and would send the phone nowhere. The candidates
-//     are the scanner's (scanner.go localSubnets), with the
-//     address for the URL picked by lanAddressRank — an RFC1918
-//     LAN address first, so a virtual adapter's address never
-//     sends the phone somewhere it cannot go.
-//   - The QR encodes ONLY that URL — no credentials, no tokens,
-//     nothing else — and it is generated per request, so an
-//     address or port change is reflected the moment the Dashboard
-//     refreshes. When network access is switched off there is
-//     nothing for another device to open, and the endpoint (and
-//     the Dashboard image) simply do not exist.
 package services
 
 import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 
 	qrcode "github.com/skip2/go-qrcode"
 )
@@ -92,7 +68,20 @@ func lanURL() string {
 		port = settings.Port
 	}
 	stateMu.Unlock()
-	return lanURLFromSubnets(localSubnets(), port)
+	subs := localSubnets()
+	// Ask the OS which interface carries the default route. UDP connect
+	// selects a local address without transmitting a packet.
+	if conn, err := net.Dial("udp4", "192.0.2.1:9"); err == nil {
+		preferred := conn.LocalAddr().(*net.UDPAddr).IP.String()
+		conn.Close()
+		for i, sub := range subs {
+			if sub.Address == preferred {
+				subs[0], subs[i] = subs[i], subs[0]
+				break
+			}
+		}
+	}
+	return lanURLFromSubnets(subs, port)
 }
 
 // handleQRCode serves GET /api/qr.png: a fresh QR PNG of lanURL.
@@ -107,12 +96,22 @@ func (controller) QRCode(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	url := lanURL()
-	if url == "" {
+	var target string
+	if origin := r.URL.Query().Get("origin"); origin != "" {
+		u, err := url.Parse(origin)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
+			http.Error(w, "Expected an HTTP or HTTPS server address", http.StatusBadRequest)
+			return
+		}
+		target = u.Scheme + "://" + u.Host + "/"
+	} else {
+		target = lanURL()
+	}
+	if target == "" {
 		http.Error(w, "No network address detected on this PC, so there is nothing to put in a QR code", http.StatusNotFound)
 		return
 	}
-	png, err := qrcode.Encode(url, qrcode.Medium, 256)
+	png, err := qrcode.Encode(target, qrcode.Medium, 256)
 	if err != nil {
 		http.Error(w, "Could not generate the QR code: "+err.Error(), http.StatusInternalServerError)
 		return

@@ -13,7 +13,7 @@
 <link rel="stylesheet" href="/theme.css">
 {{if .Web}}<link rel="stylesheet" href="/mobile.css" media="screen and (max-width: 800px), screen and (max-height: 500px) and (pointer: coarse)">{{end}}
 </head>
-<body>
+<body{{if .Web}} data-web-ui{{end}}>
 {{block "navigation" .}}<nav id="viewNav">
   <button type="button" data-view="dashboard" class="viewbtn active">Dashboard</button>
   <button type="button" data-view="buttons" class="viewbtn">Buttons only</button>
