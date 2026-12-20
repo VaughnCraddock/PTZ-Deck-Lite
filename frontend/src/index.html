@@ -11,6 +11,7 @@
 <link rel="apple-touch-icon" href="/icon-192.png">
 {{block "desktopHead" .}}{{end}}
 <link rel="stylesheet" href="/theme.css">
+{{if .Web}}<link rel="stylesheet" href="/mobile.css" media="screen and (max-width: 800px), screen and (max-height: 500px) and (pointer: coarse)">{{end}}
 </head>
 <body>
 {{block "navigation" .}}<nav id="viewNav">
@@ -33,13 +34,13 @@
   <img id="dashSnap" alt="camera preview" style="display:none">
   <p id="previewMsg" class="note"></p>
 </fieldset>
-<h2>Controls</h2>
+<header class="deck-toolbar"><h2>Controls</h2>{{template "deckSettings" .}}</header>
 <div id="dashGrid" class="livegrid"></div>
 {{end}}
 </div>
 
 <div id="view-buttons" class="view" hidden>
-{{block "buttonsHeading" .}}{{end}}
+<header class="page-head deck-toolbar"><h1>Control deck</h1>{{template "deckSettings" .}}</header>
 <div id="btnGrid" class="livegrid"></div>
 </div>
 
@@ -461,3 +462,4 @@
 <script src="app.js"></script>
 </body>
 </html>
+{{define "deckSettings"}}<button type="button" class="deck-settings" aria-controls="view-settings">Settings</button>{{end}}

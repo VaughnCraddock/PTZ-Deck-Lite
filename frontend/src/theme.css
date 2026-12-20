@@ -38,3 +38,6 @@ body > #viewNav { display: flex; gap: 5px; padding: 8px; border-radius: 14px; ba
 .livegrid .livecell:hover, #npGrid .npcell:hover { border-color: var(--accent); }
 .livegrid .livecell.active, #npGrid .npcell.selected { background: #eaf4ff; border-color: var(--accent); box-shadow: inset 3px 0 var(--accent); }
 .view :focus-visible, #viewNav :focus-visible { outline: 3px solid #1776b8; outline-offset: 2px; }
+.deck-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.deck-settings { padding: 6px 12px; border: 1px solid #b9cbd9; border-radius: 7px; background: #f6fafc; color: #173e65; font: 600 14px "Segoe UI", sans-serif; }
+.deck-settings:hover { background: #e6f3ff; }

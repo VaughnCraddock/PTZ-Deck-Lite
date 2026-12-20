@@ -37,7 +37,7 @@
   </section>
 </div>
 <section class="panel deck-panel">
-  <header><h2>Control deck</h2><button id="expandDeck" type="button">Open deck <span aria-hidden="true">↗</span></button></header>
+  <header><h2>Control deck</h2><div>{{template "deckSettings" .}} <button id="expandDeck" type="button">Open deck <span aria-hidden="true">↗</span></button></div></header>
   <div id="dashGrid" class="livegrid"></div>
 </section>
 <details class="panel disclosure">
@@ -51,5 +51,4 @@
   <p id="dashQrWrap" style="display:none"><img id="dashQr" alt="QR code for the network remote" width="144" height="144"></p>
 </details>
 {{end}}
-{{define "buttonsHeading"}}<header class="page-head"><h1>Control deck</h1></header>{{end}}
 {{define "settingsTitle"}}Settings{{end}}

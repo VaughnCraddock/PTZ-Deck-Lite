@@ -880,6 +880,9 @@ async function showView(name) {
   }
 }
 document.querySelectorAll('#viewNav .viewbtn').forEach(b => { b.onclick = () => showView(b.dataset.view); });
+document.querySelectorAll('.deck-settings').forEach(button => {
+  button.onclick = () => { showView('settings'); window.scrollTo(0, 0); };
+});
 
 // ---- live control grids (dashboard + buttons-only) ----
 function startHB() {
@@ -929,7 +932,7 @@ function markLiveActive() {
 function buildLiveGrid(el) {
   if (!el || !settings || !models[settings.deckModel]) return;
   const model = models[settings.deckModel];
-  el.style.gridTemplateColumns = `repeat(${model.columns}, 1fr)`;
+  el.style.setProperty('--deck-columns', model.columns);
   el.innerHTML = '';
   for (let k = 0; k < model.keyCount; k++) {
     const b = getButton(k);
