@@ -4,6 +4,24 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.3.0 — 2026-12-20
+
+The button editor now offers selectable serial commands, and camera
+and microphone-boom controls can run together on separate ports.
+Your existing settings carry over unchanged.
+
+- **Serial command dropdowns.** Choose FWD, REV, STOP, or None for
+  the press and release actions. Use Custom for other text commands
+  or hex bytes. Saved custom commands remain available.
+- **Camera and boom controls work together.** A boom's serial startup
+  no longer blocks camera commands on another port. Stream Deck
+  buttons and dials keep their device commands ordered while the
+  other device remains responsive. Web controls also release held
+  serial commands if the connection is lost.
+- **Separate serial ports.** If a VISCA serial camera and the boom
+  are set to the same COM port, the app reports the conflict before
+  sending a boom command. Select a separate adapter for each device.
+
 ## v3.2.0 — 2026-12-20
 
 Version 3.2.0 ships Sam Sabin's 3.1.0 work (the section below:

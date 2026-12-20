@@ -5,7 +5,7 @@
 Use `packaging/windows/build.ps1` from an x64 Visual Studio Developer PowerShell with Go and the Windows SDK installed. It builds the startup helper and includes the sign-in task in the MSIX.
 
 ```powershell
-.\packaging\windows\build.ps1 -IdentityName 'V.Craddock.PTZDeckLite' -Publisher 'CN=4EDCF1C9-F1E2-4C45-BFC1-D9A55F5799E1' -PublisherDisplayName 'V. Craddock' -Version 3.2.0.0
+.\packaging\windows\build.ps1 -IdentityName 'V.Craddock.PTZDeckLite' -Publisher 'CN=4EDCF1C9-F1E2-4C45-BFC1-D9A55F5799E1' -PublisherDisplayName 'V. Craddock' -Version 3.3.0.0
 ```
 
 The older `store-package/` build record describes the v3.0.0 package. Its staged binaries are not included in Git. Use the script for the next submission.
