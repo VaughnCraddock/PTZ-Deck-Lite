@@ -14,7 +14,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "2.6.0"
+const appVersion = "3.1.0"
 
 // minimizedArg is passed ONLY by the start-on-login entry
 // (autostart.go): the app starts exactly as usual — tray icon, web

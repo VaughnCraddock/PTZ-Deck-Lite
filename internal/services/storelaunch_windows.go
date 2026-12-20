@@ -15,6 +15,15 @@ import (
 
 type packagedStartup struct{}
 
+func startupHelperPresent() bool {
+	exe, err := os.Executable()
+	if err != nil {
+		return false
+	}
+	info, err := os.Stat(filepath.Join(filepath.Dir(exe), "PTZDeckStartup.exe"))
+	return err == nil && info.Mode().IsRegular()
+}
+
 func hasPackageIdentity() bool {
 	proc := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetCurrentPackageFullName")
 	if proc.Find() != nil {
@@ -69,7 +78,7 @@ func configureStoreLaunch(interactive bool) (background bool) {
 	_, enabled := autostartProd.Current()
 	settings.StartOnLogin = enabled
 	marker := filepath.Join(store.Dir(), "store-startup-choice")
-	if _, err := os.Stat(marker); interactive && os.IsNotExist(err) {
+	if _, err := os.Stat(marker); interactive && startupHelperPresent() && os.IsNotExist(err) {
 		choice := platMessageBox("Start PTZ Deck Lite automatically when you sign in to Windows? You can change this later in Settings.", "Start at sign-in", mbYesNoCancel|mbIconQuestion|mbSetForeground)
 		if choice != idYes && choice != idNo {
 			return

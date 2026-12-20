@@ -13,6 +13,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"image"
 	"image/jpeg"
 	"net"
@@ -349,6 +350,35 @@ type unplugTestTransport struct {
 }
 
 func (t *unplugTestTransport) ReadLoop(func([]byte)) { <-t.unplug }
+
+func TestDeckOpenWarningOncePerDevice(t *testing.T) {
+	enumerate, open := hidEnumerateFn, hidOpenFn
+	defer func() { hidEnumerateFn, hidOpenFn = enumerate, open }()
+	logClear()
+	defer logClear()
+	devices := []hidDeviceInfo{
+		{Path: "first", VendorID: models.ElgatoVendorID, ProductID: 0x006c},
+		{Path: "second", VendorID: models.ElgatoVendorID, ProductID: 0x006c},
+	}
+	hidEnumerateFn = func() []hidDeviceInfo { return devices }
+	hidOpenFn = func(string) (hidTransport, error) { return nil, errors.New("busy") }
+	d := &deckT{}
+	for i := 0; i < 3; i++ {
+		if d.connect() {
+			t.Fatal("unexpected connection")
+		}
+	}
+	if got := len(logSnapshot()); got != 2 {
+		t.Fatalf("got %d warnings, want 2", got)
+	}
+	devices = devices[1:]
+	d.connect()
+	devices = append(devices, hidDeviceInfo{Path: "first", VendorID: models.ElgatoVendorID, ProductID: 0x006c})
+	d.connect()
+	if got := len(logSnapshot()); got != 3 {
+		t.Fatalf("got %d warnings after reconnection, want 3", got)
+	}
+}
 
 func TestDeckDiscoveryAfterLaunchAndReconnect(t *testing.T) {
 	enumerate, open := hidEnumerateFn, hidOpenFn

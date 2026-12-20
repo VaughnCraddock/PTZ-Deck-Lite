@@ -67,6 +67,7 @@ type deckInfoT struct {
 }
 
 type deckT struct {
+	openWarnings map[string]bool      // failed HID paths, cleared after recovery or removal
 	videoBase    map[int]*image.NRGBA // clean frame to restore on release, even if capture stalls
 	uiHolds      map[int]map[string]time.Time
 	pulsePainted map[int]bool
@@ -128,15 +129,33 @@ func (d *deckT) connect() bool {
 	if hidEnumerateFn == nil || hidOpenFn == nil || d.infoSnapshot().Connected {
 		return false
 	}
-	for _, dev := range hidEnumerateFn() {
+	devices := hidEnumerateFn()
+	present := make(map[string]bool, len(devices))
+	for _, dev := range devices {
+		present[dev.Path] = true
+	}
+	for path := range d.openWarnings {
+		if !present[path] {
+			delete(d.openWarnings, path)
+		}
+	}
+	for _, dev := range devices {
 		hw, ok := models.HwModels[dev.ProductID]
 		if dev.VendorID != models.ElgatoVendorID || !ok {
 			continue
 		}
 		tr, err := hidOpenFn(dev.Path)
 		if err != nil {
+			if !d.openWarnings[dev.Path] {
+				logf("[deck] Could not open %s; another app may be holding it: %v", hw.Name, err)
+				if d.openWarnings == nil {
+					d.openWarnings = make(map[string]bool)
+				}
+				d.openWarnings[dev.Path] = true
+			}
 			continue
 		}
+		delete(d.openWarnings, dev.Path)
 		d.mu.Lock()
 		d.videoFrames = nil
 		d.pulsePainted = nil
