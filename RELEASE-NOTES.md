@@ -4,6 +4,62 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.0.0 — 2026-12-20
+
+Version 3.0.0 is a rebuild of how the app is put together,
+contributed by Sam Sabin. The features you use are the same and
+your settings carry over unchanged. The major version number
+went up because the structure changed, not because anything was
+taken away.
+
+- **A real desktop window (Sam Sabin).** The app used to run in
+  the tray and open its control page in your web browser. It now
+  opens in its own window, built on the Wails toolkit, showing
+  the same Dashboard, Buttons, and Settings views. Closing the
+  window still leaves the app running in the tray. One honest
+  requirement: the window needs the Microsoft Edge WebView2
+  Runtime. It ships with Windows 11, and with Microsoft Edge on
+  Windows 10.
+- **USB camera preview (Sam Sabin).** A USB camera connected to
+  the PC can now supply the Dashboard video — Settings, Camera,
+  "Use the selected USB camera for dashboard video". The camera
+  list is filled from the cameras Windows can see, and the video
+  runs only while someone is looking at the Dashboard. This is
+  the way to get a preview from a camera with no network stream
+  of its own, such as a USB PTZ camera.
+- **Live video on the deck keys and the touch strip (Sam
+  Sabin).** A key can now show the camera's live video feed
+  instead of a picture or a label — the new "Video on key"
+  button action. The touch strip on a Stream Deck + can show
+  the feed too. The video comes from the same preview source
+  as the Dashboard: the USB camera preview, or the camera's
+  HTTP preview stream. Each video key has its own rotation
+  setting (original, 90 degrees clockwise, 180 degrees, or 90
+  degrees counterclockwise), and the strip video has one too,
+  for decks mounted sideways or upside down.
+- **A headless server mode (Sam Sabin).** The same controller
+  can also run with no window at all, serving the web page on
+  its own — for a PC that is only ever used from a phone or a
+  tablet.
+- **Phone and tablet styling (Sam Sabin).** The web page now
+  has styling sized for phones and tablets, and a refreshed
+  theme, so the remote is easier to use on a small screen.
+- **The Dashboard QR code follows the address you used (Sam
+  Sabin).** The QR code used to point at the first network
+  address the app found, which could be the wrong one on a PC
+  with several. It now points at the address the page was
+  actually opened with.
+- **Button sizing corrections (Sam Sabin).** Buttons in the
+  web page render at corrected sizes.
+- **Dial settings save on their own (Sam Sabin).** Changing a
+  dial or touch-strip assignment now saves just that control,
+  instead of riding along with the main settings save.
+- Everything from v2.6.0 and earlier is still here: the startup
+  conflict check, Number Pad Mode, ATEM control, the mic stand
+  control, and the rest. One small fix came in with the rebuild:
+  the settings test data that had failed a test since v2.4.0
+  now matches what the test asks for (Sam Sabin).
+
 ## v2.6.0 — 2026-12-19
 
 - **New: the startup conflict check.** If other control software
