@@ -1,0 +1,146 @@
+body { font-family: Arial, sans-serif; margin: 20px; max-width: 980px; }
+fieldset { margin: 14px 0; }
+.cell { border: 2px solid #888; padding: 4px; text-align: center; cursor: pointer; background: #f4f4f4; font-size: 12px; }
+.cell.selected { border-color: #ffd700; background: #fff8d6; }
+.cell.active { outline: 3px solid #2ea043; }
+.cell img { width: 72px; height: 72px; display: block; margin: 0 auto 4px; }
+.note { color: #555; font-size: 13px; }
+.warn { color: #b62324; font-weight: bold; }
+#quickPick button { margin: 2px; }
+button { cursor: pointer; }
+table td { padding: 3px 8px 3px 0; vertical-align: top; }
+#logBox { font-family: Consolas, Menlo, monospace; font-size: 12px; line-height: 1.45; white-space: pre-wrap; word-break: break-all; background: #111; color: #ddd; border: 1px solid #888; padding: 8px; height: 260px; overflow-y: auto; }
+
+/* v2.0.0 views */
+#viewNav { margin-bottom: 10px; }
+#viewNav .viewbtn { font-size: 16px; padding: 8px 14px; margin-right: 6px; }
+#viewNav .viewbtn.active { background: #0b3b4d; color: #fff; }
+.livegrid { display: grid; gap: 8px; margin: 12px 0; max-width: 720px; }
+.livecell { touch-action: none; user-select: none; -webkit-user-select: none; }
+.livecell.active { outline: 3px solid #e9b222; background: #fff8d6; }
+#dashVideo, #dashSnap { max-width: 480px; width: 100%; background: #000; }
+#statusCards fieldset { display: inline-block; vertical-align: top; min-width: 260px; max-width: 460px; }
+#settingsFooter { margin-top: 28px; color: #555; font-size: 12px; border-top: 1px solid #ccc; padding-top: 8px; }
+
+/* v2.5.0 Number Pad Mode: the Settings-view pad grid, shaped like
+   the physical pad (4 columns x 5 rows; Add / Enter / 0 span). */
+#npGrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 12px 0; max-width: 430px; }
+.npcell { min-height: 74px; }
+
+/* v2.1.0 ATEM tally frames on the live web grids: red = this input
+   is on air, green = in preview. Matches the frames painted onto
+   the physical deck keys by the server. */
+.livecell.tally-program { outline: 4px solid #ff2d2d; outline-offset: -2px; }
+.livecell.tally-preview { outline: 4px solid #28c850; outline-offset: -2px; }
+
+/* Button customization is shared by the web and desktop Settings views. */
+.button-workspace {
+  --navy: #162e4a;
+  --blue: #22649a;
+  --border: #cbdae4;
+  --gutter: clamp(12px, 2.4vw, 28px);
+  container-type: inline-size;
+  margin: 24px 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: clip;
+  color: var(--navy);
+  font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
+  background-color: #f3f7f9;
+  background-image: linear-gradient(#31537408 1px, transparent 1px),
+                    linear-gradient(90deg, #31537408 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+.button-workspace *, .button-workspace *::after { box-sizing: border-box; }
+.layout-heading {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+  padding: 21px var(--gutter); color: white;
+  background: linear-gradient(112deg, #172c49, #114558);
+  border-bottom: 3px solid #54a6d1;
+}
+.layout-heading h2 { margin: 0; font-size: clamp(22px, 3vw, 29px); line-height: 1.15; letter-spacing: -.035em; font-weight: 650; }
+.layout-heading p { margin: 5px 0 0; font-size: 14px; color: #d4e6ed; }
+#layoutModel { padding: 4px 11px; border: 1px solid #ffffff4d; border-radius: 15px; font-size: 12px; font-weight: 600; }
+.rotation-tools { margin: 12px var(--gutter); }
+.rotation-tools button { margin: 3px; }
+.layout-key:disabled { opacity: 0.5; }
+.button-workspace #grid {
+  display: grid; grid-template-columns: repeat(var(--key-columns, 4), minmax(70px, 1fr));
+  gap: 8px; padding: 18px var(--gutter); margin: 0; max-width: none; overflow-x: auto;
+}
+#grid .layout-key {
+  position: relative; display: flex; flex-direction: column; align-items: center; gap: 3px;
+  min-width: 0; padding: 7px 8px 11px; border: 1px solid #b8cbd9; border-radius: 10px;
+  background: white; color: var(--navy); font: inherit; text-align: center; overflow-wrap: anywhere;
+  box-shadow: 0 2px 4px #173b5210;
+}
+#grid .layout-key:hover { border-color: #6998b6; background: #f7fbff; }
+#grid .layout-key[aria-pressed="true"] { border-color: var(--blue); background: #eaf4ff; box-shadow: inset 3px 0 var(--blue); }
+#grid .layout-key[aria-pressed="true"]::after { content: "✓"; position: absolute; top: 6px; right: 8px; color: var(--blue); font-weight: 700; }
+#grid .key-index { align-self: flex-start; color: #4e6881; font: 600 11px/1.4 Consolas, monospace; }
+#grid .layout-key img { width: min(100%, 64px); height: auto; aspect-ratio: 1; border-radius: 7px; margin: 2px 0 5px; }
+#grid .last-pressed img { outline: 2px solid #208852; outline-offset: 2px; }
+#grid .layout-key strong { font-size: 14px; line-height: 1.2; }
+#grid .key-action { color: #4d6276; font-size: 12px; line-height: 1.3; }
+.button-workspace fieldset {
+  min-width: 0; margin: 0 var(--gutter) 18px; padding: 14px clamp(12px, 2vw, 22px);
+  border: 1px solid var(--border); border-radius: 12px; background: white;
+}
+.button-workspace legend { padding: 3px 12px; border-radius: 14px; background: var(--navy); color: white; font-size: 14px; font-weight: 650; }
+.button-workspace h3 { margin: 3px 0 8px; font-size: 14px; font-weight: 650; }
+#quickPick { display: flex; flex-wrap: wrap; gap: 5px; }
+.button-workspace button, .button-workspace select, .button-workspace input { font-family: inherit; }
+.button-workspace button {
+  padding: 6px 11px; border: 1px solid #b8cbd8; border-radius: 7px; background: #f6fafc; color: var(--navy);
+  font-size: 13px; font-weight: 600;
+}
+.button-workspace button:hover { background: #e6f1f9; border-color: #6b95b4; }
+.button-workspace #quickPick button { margin: 0; border-radius: 16px; }
+.button-workspace table { margin: 16px 0; border-collapse: collapse; width: 100%; table-layout: fixed; }
+.button-workspace td { padding: 9px 0; border-top: 1px solid #dfE8ee; vertical-align: middle; overflow-wrap: anywhere; }
+.button-workspace td:first-child { width: 23%; padding-right: 12px; color: #41596f; font-size: 14px; font-weight: 600; }
+.button-workspace select, .button-workspace input:not([type="checkbox"]):not([type="color"]) {
+  max-width: 100%; border: 1px solid #b9cbd9; border-radius: 6px; padding: 5px 8px; color: var(--navy); background: white;
+}
+.button-workspace #bPreview { margin-top: 8px; border-radius: 8px; }
+.button-workspace #applyBtn { color: white; background: #195889; border-color: #195889; }
+.button-workspace #applyBtn:hover { background: #124774; }
+.button-workspace #editor > p:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 0; }
+.button-workspace :is(button, select, input):focus-visible { outline: 3px solid #1776b8; outline-offset: 2px; }
+.button-workspace #dialPanel:not([hidden]) { display: flex; flex-wrap: wrap; gap: 10px; }
+.button-workspace #dialPanel label {
+  display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; max-width: 100%;
+  gap: 4px; margin: 0; font-size: 13px; font-weight: 600;
+}
+.button-workspace #dialPanel select { min-width: 0; width: auto; align-self: stretch; }
+.button-workspace #dialPanel p { flex-basis: 100%; margin: 0; }
+.dial-label { display: inline-flex; align-items: center; gap: 0.45em; }
+.dial-icon {
+  position: relative;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  box-sizing: border-box;
+  transform: rotate(35deg);
+}
+.dial-icon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 2px;
+  height: 45%;
+  background: currentColor;
+  transform: translateX(-50%);
+}
+#dialSaveState:empty { display: none; }
+@container (max-width: 590px) {
+  .button-workspace #grid { gap: 5px; padding-inline: 8px; }
+  #grid .layout-key { padding-inline: 5px; }
+  #grid .layout-key strong { font-size: 12px; }
+  .button-workspace table, .button-workspace tbody, .button-workspace tr, .button-workspace td { display: block; width: 100%; }
+  .button-workspace td { padding: 3px 0 8px; border: 0; }
+  .button-workspace td:first-child { width: auto; padding-top: 8px; border-top: 1px solid var(--border); }
+}
+.livegrid { grid-template-columns: repeat(var(--deck-columns, 4), minmax(0, 1fr)); }

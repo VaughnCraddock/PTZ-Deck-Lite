@@ -1,0 +1,42 @@
+/* Loaded after the shared theme for narrow web views and landscape phones. */
+body:has(> #viewNav) {
+  margin: 0 auto;
+  padding: 8px max(10px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  font-size: 16px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+body > #viewNav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 4px;
+}
+#viewNav .viewbtn { min-height: 44px; padding: 5px; font-size: 14px; }
+.view { scroll-margin-top: 56px; }
+.view h1 { font-size: clamp(21px, 5vw, 28px); }
+.view button, .view select, .view input:not([type="checkbox"],[type="color"]) {
+  min-height: 44px;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.view input, .view select { font-size: 16px; }
+.view > fieldset, #view-settings > fieldset { padding: 12px; }
+#view-settings > fieldset label { display: block; margin-block: 8px; }
+#view-settings > fieldset label :is(select,input:not([type="checkbox"],[type="range"],[type="color"])) {
+  display: block;
+  width: 100%;
+}
+#view-settings > fieldset button { margin-block: 3px; }
+#scanResults { max-width: 100%; overflow-x: auto; }
+#dashSnap, #dashVideo { max-width: 100%; }
+.view .livegrid { gap: 5px; padding: 6px; }
+.livegrid .livecell { padding: 5px 3px; }
+.button-workspace #quickPick button { min-height: 44px; }
+@media (max-width: 540px) {
+  #statusCards { grid-template-columns: 1fr; }
+  .view .livegrid { grid-template-columns: repeat(min(4, var(--deck-columns, 4)), minmax(0, 1fr)); }
+}

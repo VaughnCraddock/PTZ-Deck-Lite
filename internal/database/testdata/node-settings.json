@@ -1,0 +1,83 @@
+{
+  "port": 8088,
+  "deckModel": "original",
+  "camera": {
+    "type": "ptzoptics-http"
+  },
+  "serialDevice": {
+    "comPort": "COM3",
+    "baud": 9600
+  },
+  "buttons": [
+    {
+      "key": 0,
+      "label": "Up",
+      "action": {
+        "type": "move-up"
+      }
+    },
+    {
+      "key": 1,
+      "label": "Down",
+      "action": {
+        "type": "move-down"
+      }
+    },
+    {
+      "key": 2,
+      "label": "Left",
+      "action": {
+        "type": "move-left"
+      }
+    },
+    {
+      "key": 3,
+      "label": "Right",
+      "action": {
+        "type": "move-right"
+      }
+    },
+    {
+      "key": 4,
+      "label": "Home",
+      "action": {
+        "type": "home"
+      }
+    },
+    {
+      "key": 5,
+      "label": "Zoom In",
+      "action": {
+        "type": "zoom-in"
+      }
+    },
+    {
+      "key": 6,
+      "label": "Zoom Out",
+      "action": {
+        "type": "zoom-out"
+      }
+    },
+    {
+      "key": 7,
+      "label": "Focus In",
+      "action": {
+        "type": "focus-in"
+      }
+    },
+    {
+      "key": 8,
+      "label": "Focus Out",
+      "action": {
+        "type": "focus-out"
+      }
+    },
+    {
+      "key": 9,
+      "label": "Preset 1",
+      "action": {
+        "type": "preset-recall"
+      }
+    }
+  ]
+}
