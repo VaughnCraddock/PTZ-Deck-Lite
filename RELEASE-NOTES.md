@@ -4,6 +4,56 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.4.0 — 2026-12-20
+
+Version 3.4.0 ships two pieces of work together: Sam Sabin's
+serial work from the v3.3.0 section below (serial command
+dropdowns, and camera and microphone-boom controls running
+together on separate ports), and the "Check this PC"
+dependency check, which was also prepared under the 3.3.0
+number and renumbered so the two could ship as one release.
+Your settings carry over unchanged.
+
+- **Serial command dropdowns (Sam Sabin).** Choose FWD, REV,
+  STOP, or None for the press and release actions. Use Custom
+  for other text commands or hex bytes. Saved custom commands
+  remain available.
+- **Camera and boom controls work together (Sam Sabin).** A
+  boom's serial startup no longer blocks camera commands on
+  another port. Stream Deck buttons and dials keep their
+  device commands ordered while the other device remains
+  responsive. Web controls also release held serial commands
+  if the connection is lost.
+- **Separate serial ports (Sam Sabin).** If a VISCA serial
+  camera and the boom are set to the same COM port, the app
+  reports the conflict before sending a boom command. Select
+  a separate adapter for each device.
+- **Check this PC (Vaughn; field finding by Sam Sabin).** A
+  new section in Settings checks only what this hall uses,
+  and reports each item in plain words: Ready, Needs
+  attention, or Not used at this hall. It also runs once,
+  quietly, each time the app starts — no popup. The check
+  stores nothing — its results live only while the app runs.
+- **Motorized stand check.** If a serial device is set up,
+  the check looks for its COM port and opens it at the
+  configured baud. Opening the port is the whole check — it
+  never sends a command, so the stand cannot move. If the
+  port is missing or cannot be opened, the item shows the
+  Arduino Uno R4 setup steps (install the Arduino IDE, add
+  the "Arduino UNO R4 Boards" package, reconnect, confirm
+  the COM port in Device Manager, close the IDE, pick the
+  port in Settings) with the official Arduino link. A port
+  the app already has open for real commands reports Ready
+  without being touched again.
+- **Deck software check.** If the Elgato Stream Deck
+  software or Bitfocus Companion is running, the check says
+  so and names which one — both fight PTZ Deck Lite for the
+  deck. On non-Windows builds the item says it was not
+  checked rather than pretending.
+- **Camera line.** No new test: the item shows the camera's
+  existing connection-test result, or the driver's status
+  line when no test has run yet.
+
 ## v3.3.0 — 2026-12-20
 
 The button editor now offers selectable serial commands, and camera

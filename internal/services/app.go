@@ -14,7 +14,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "3.3.0"
+const appVersion = "3.4.0"
 
 // minimizedArg is passed ONLY by the start-on-login entry
 // (autostart.go): the app starts exactly as usual — tray icon, web
@@ -212,6 +212,13 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// that feeds the dashboard status card.
 	startWatchdog()
 	startCameraTestLoop()
+	// v3.4.0: one quiet dependency check at startup (depcheck.go)
+	// — in a goroutine, after settings load, so it never gates
+	// or delays any device connection. It briefly waits for the
+	// first camera connection test so its camera line is the
+	// tested result. Its results are runtime state, shown in
+	// Settings; no popup, no nagging.
+	go runStartupDependencyCheck()
 	// v2.3.0: the dial engine's dead-man / podium-pulse ticker.
 	startDialTicker()
 

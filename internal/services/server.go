@@ -395,6 +395,28 @@ func (controller) Status(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, 200, statusObj())
 }
 
+// DependencyCheck (v3.4.0) returns the dependency check's
+// last report — the quiet startup run's, or a later on-demand
+// run's. Before any run has completed it answers ran:false
+// with an empty item list. Runtime state only (depcheck.go).
+func (controller) DependencyCheck(w http.ResponseWriter, r *http.Request) {
+	rep, ok := lastDependencyCheck()
+	if !ok {
+		api.WriteJSON(w, 200, map[string]any{"ran": false, "ranAt": "", "items": []depCheckItem{}})
+		return
+	}
+	api.WriteJSON(w, 200, map[string]any{"ran": true, "ranAt": rep.RanAt, "items": rep.Items})
+}
+
+// DependencyCheckRun (v3.4.0) runs the dependency checks now
+// (the Settings page's "Check this PC" button) and returns
+// the fresh report. The checks never send a command — see
+// depcheck.go.
+func (controller) DependencyCheckRun(w http.ResponseWriter, r *http.Request) {
+	rep := runDependencyCheck()
+	api.WriteJSON(w, 200, map[string]any{"ran": true, "ranAt": rep.RanAt, "items": rep.Items})
+}
+
 func setDialAssignment(next *models.Settings, control, action string) bool {
 	if index, err := strconv.Atoi(control); err == nil {
 		if index < 0 || index >= models.DialCount || !models.ValidDialFunction(action) {

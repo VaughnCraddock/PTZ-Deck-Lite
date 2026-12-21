@@ -483,6 +483,13 @@
 </section>
 
 <fieldset>
+  <legend>Check this PC</legend>
+  <p class="note">Checks only what this hall uses: the motorized stand's serial port, other deck software, and the camera's last connection test. A check never sends a command — the stand does not move. It also runs once, quietly, each time the app starts.</p>
+  <p><button id="depCheckBtn" type="button">Check this PC</button> <span id="depCheckWhen" class="note"></span></p>
+  <div id="depCheckResults"></div>
+</fieldset>
+
+<fieldset>
   <legend>Backup</legend>
   <button id="exportBtn">Export backup</button>
   <label>Import backup <input id="importFile" type="file" accept=".json"></label>

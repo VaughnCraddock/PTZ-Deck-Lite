@@ -880,6 +880,55 @@ $('testCam').onclick = async () => {
   const r = await api('/api/camera-test', {});
   $('camTestResult').textContent = r.ok ? `Camera OK ✔ ${r.status ? '(HTTP ' + r.status + ')' : ''} ${r.info || ''}` : ('No answer: ' + (r.error || r.info || 'unreachable'));
 };
+// Dependency check (v3.4.0): render the last run's results —
+// the quiet startup run's, or a fresh run from the button.
+// Steps, when an item carries them, sit in a <details> so the
+// fix is one tap away without filling the page.
+function renderDepCheck(rep) {
+  const box = $('depCheckResults');
+  if (!box) return;
+  box.innerHTML = '';
+  const when = $('depCheckWhen');
+  if (!when) return;
+  if (!rep || !rep.ran) { when.textContent = 'Not checked yet this run.'; return; }
+  when.textContent = 'Last checked ' + new Date(rep.ranAt).toLocaleTimeString() + '.';
+  for (const it of rep.items || []) {
+    const row = document.createElement('div');
+    row.className = 'depcheck-item';
+    const head = document.createElement('p');
+    const mark = it.state === 'ready' ? '✔' : (it.state === 'needs-attention' ? '⚠' : '—');
+    const label = it.state === 'ready' ? 'Ready' : (it.state === 'needs-attention' ? 'Needs attention' : 'Not used at this hall');
+    head.textContent = `${mark} ${it.name} — ${label}: ${it.detail}`;
+    row.appendChild(head);
+    if (it.steps && it.steps.length) {
+      const det = document.createElement('details');
+      const sum = document.createElement('summary');
+      sum.textContent = 'How to fix it';
+      det.appendChild(sum);
+      const ol = document.createElement('ol');
+      for (const s of it.steps) { const li = document.createElement('li'); li.textContent = s; ol.appendChild(li); }
+      det.appendChild(ol);
+      if (it.link) {
+        const p = document.createElement('p');
+        const a = document.createElement('a');
+        a.href = it.link; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Arduino software page (arduino.cc)';
+        p.appendChild(a); det.appendChild(p);
+      }
+      row.appendChild(det);
+    }
+    box.appendChild(row);
+  }
+}
+async function loadDepCheck() {
+  try { renderDepCheck(await api('/api/dependency-check')); } catch (e) { /* leave the section as-is */ }
+}
+if ($('depCheckBtn')) $('depCheckBtn').onclick = async () => {
+  $('depCheckBtn').disabled = true;
+  $('depCheckWhen').textContent = 'Checking…';
+  try { renderDepCheck(await api('/api/dependency-check', {})); }
+  catch (e) { $('depCheckWhen').textContent = 'Check failed: ' + e; }
+  $('depCheckBtn').disabled = false;
+};
 $('bImageFile').onchange = async (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -993,6 +1042,7 @@ async function showView(name) {
     // from the editor-only endpoint before rendering the editor, so
     // the form shows the stored values and saves build on them.
     try { await loadEditorSettings(); } catch (e) { /* keep the redacted copy; saveAll refuses to save from it */ }
+    loadDepCheck(); // show the dependency check's last (startup) results
     renderGrid(); renderNumPadGrid(); renderEditor();
   }
 }

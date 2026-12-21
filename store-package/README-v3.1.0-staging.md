@@ -1,5 +1,37 @@
 # PTZ Deck Lite v3.1.0 - Microsoft Store package staging
 
+
+## v3.4.0 update (2026-12-20)
+
+The staged package was re-based to v3.4.0: Sam Sabin's
+v3.3.0 serial work from GitHub main (serial command
+dropdowns; camera and microphone-boom controls isolated on
+separate ports) combined with the "Check this PC"
+dependency check, which had been built as a separate v3.3.0
+on the v3.2.0 base and was ported onto Sam's rewritten
+serial manager and renumbered. An adversarial review of the
+merge surface required one fix (the checker's port
+comparisons now use the app's serialPortKey normalization);
+all tests pass, including -race on internal/services.
+`pkg/AppxManifest.xml` now declares Version 3.4.0.0, and
+`pkg/PTZ-Deck-Lite.exe` is the v3.4.0 build: 17,314,304
+bytes, SHA-256
+4bc099f72f4ca138e6d0920539ea86fc87a639a35bfd03693d22b18ee1ace0e8,
+PE subsystem measured 2 (GUI), embedded FileVersion 3.4.0.
+`pkg/PTZDeckStartup.exe` is unchanged from v3.2.0 (the
+helper did not change). The portable zip
+PTZ-Deck-Lite-v3.4.0-2026-12-20.zip is 7,199,919 bytes,
+SHA-256 ea52795c50f5f3f486c7bfbc5c13c7abb117ee82f9f7633b5e55015bb4ad587d.
+The packed PTZDeckLite_3.4.0.0_x64.msix is 7,436,208 bytes,
+SHA-256 2bf7cec22a769665204ed4cefd4cc8b35df3d238fcbe1c3032c84ca7627444ac,
+validated: identity and Publisher match STORE-IDENTITY.md,
+Version 3.4.0.0, startupTask extension present
+(Enabled=false), block map recomputed — 275 blocks, 0
+mismatches — both packaged exes measure PE subsystem 2,
+and there is no settings.json in the package. Everything
+below (the staging history, the finish steps, and the
+warning about build.ps1) still applies as written.
+
 ## v3.2.0 update (2026-12-20)
 
 The staged package was re-based to v3.2.0 (Sam's 3.1.0 work

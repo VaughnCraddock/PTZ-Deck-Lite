@@ -72,6 +72,26 @@ var serialWrite = func(path string, baud int, data []byte, waitForBoot bool) err
 	return serialManager.write(path, baud, data, waitForBoot)
 }
 
+// stateFor returns the cached state for a physical port (keyed by
+// the normalized port name), creating it when create is true.
+func (m *serialManagerT) stateFor(path string, create bool) *serialPortState {
+	key := serialPortKey(path)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.ports == nil {
+		if !create {
+			return nil
+		}
+		m.ports = make(map[string]*serialPortState)
+	}
+	state := m.ports[key]
+	if state == nil && create {
+		state = &serialPortState{}
+		m.ports[key] = state
+	}
+	return state
+}
+
 // write sends bytes on a cached port, opening it first if needed.
 // waitForBoot=true applies the Arduino reboot wait (mic-stand path).
 func (m *serialManagerT) write(path string, baud int, data []byte, waitForBoot bool) error {
@@ -82,17 +102,7 @@ func (m *serialManagerT) write(path string, baud int, data []byte, waitForBoot b
 	if baud == 0 {
 		baud = 9600
 	}
-	key := serialPortKey(path)
-	m.mu.Lock()
-	if m.ports == nil {
-		m.ports = make(map[string]*serialPortState)
-	}
-	state := m.ports[key]
-	if state == nil {
-		state = &serialPortState{}
-		m.ports[key] = state
-	}
-	m.mu.Unlock()
+	state := m.stateFor(path, true)
 
 	state.mu.Lock()
 	defer state.mu.Unlock()
@@ -122,7 +132,94 @@ func (m *serialManagerT) write(path string, baud int, data []byte, waitForBoot b
 		state.firstWait = true
 	}
 	_, err := state.port.Write(data)
+	if err != nil {
+		// The handle is dead (device unplugged, USB adapter gone).
+		// Evict it: keeping it would make every later press fail on
+		// the same dead handle until restart, and the dependency
+		// check (depcheck.go) would keep reporting the port as held
+		// and working. The next press re-opens fresh — and waits
+		// for the Arduino reboot again, like a first press.
+		if closer, ok := state.port.(io.Closer); ok {
+			_ = closer.Close()
+		}
+		state.port = nil
+		state.baud = 0
+		state.openedAt = time.Time{}
+		state.firstWait = false
+	}
 	return err
+}
+
+// heldBaud reports the baud of the handle the manager already
+// holds for this port, if any. Used by the dependency check
+// (depcheck.go): a port the app holds open for another device
+// (for example a VISCA-serial camera) must not be probed for
+// the stand — a second open of the same physical port would
+// fail on Windows or fight the working handle.
+func (m *serialManagerT) heldBaud(path string) (int, bool) {
+	state := m.stateFor(path, false)
+	if state == nil {
+		return 0, false
+	}
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.port == nil {
+		return 0, false
+	}
+	return state.baud, true
+}
+
+// heldOpen reports whether the manager holds an open handle
+// for path at baud. A cached handle means "opened and not
+// since failed": write() evicts handles whose writes fail.
+func (m *serialManagerT) heldOpen(path string, baud int) bool {
+	if baud == 0 {
+		baud = 9600
+	}
+	b, ok := m.heldBaud(path)
+	return ok && b == baud
+}
+
+// probeOpen opens path@baud and writes NOTHING — opening the
+// port is the whole test (depcheck.go). On success the handle
+// is ADOPTED as the port's cached handle instead of closed:
+// the manager's rule is keep ports open, and closing would just
+// make the first real command pay a second Arduino reboot.
+// openedAt is stamped now and firstWait stays false, so the
+// first real write still gets its boot wait, measured from
+// this open (write() handles that via firstWait).
+//
+// One honest side effect: opening a serial port resets an
+// Arduino (DTR), so the stand controller reboots when probed.
+// It does not move — no bytes are ever written here — and the
+// same reboot already happens on the first real button press.
+func (m *serialManagerT) probeOpen(path string, baud int) error {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return fmt.Errorf("no COM port selected")
+	}
+	if baud == 0 {
+		baud = 9600
+	}
+	state := m.stateFor(path, true)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	if state.port != nil {
+		if state.baud != baud {
+			return fmt.Errorf("%s is already open at %d baud; requested %d", path, state.baud, baud)
+		}
+		return nil
+	}
+	open := m.open
+	if open == nil {
+		open = openSerialPort
+	}
+	p, err := open(path, baud)
+	if err != nil {
+		return fmt.Errorf("could not open %s: %v", path, err)
+	}
+	state.port, state.baud, state.openedAt = p, baud, time.Now()
+	return nil
 }
 
 // The boom and a VISCA serial camera speak different protocols and need
