@@ -8,7 +8,6 @@ package services
 
 import (
 	"fmt"
-	"os"
 	"os/exec"
 )
 
@@ -49,18 +48,15 @@ const restartWaitArg = "--tray-restart-wait"
 // to stop instead of prompting. A copy that was itself started
 // minimized (start on login) passes --minimized through, so a tray
 // Restart of a tray-resident copy stays tray-resident.
-func restartExecutable() {
+func restartExecutable(minimized bool) error {
 	exe, err := executablePath()
 	if err != nil {
-		fmt.Println("[tray] Restart failed: cannot find own path:", err)
-		return
+		return fmt.Errorf("locate executable: %w", err)
 	}
 	args := []string{restartWaitArg}
-	if _, minimized := parseLaunchArgs(os.Args[1:]); minimized {
+	if minimized {
 		args = append(args, minimizedArg)
 	}
 	cmd := exec.Command(exe, args...)
-	if err := cmd.Start(); err != nil {
-		fmt.Println("[tray] Restart failed:", err)
-	}
+	return cmd.Start()
 }

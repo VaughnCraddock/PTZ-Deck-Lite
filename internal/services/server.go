@@ -482,10 +482,66 @@ func (controller) DialAssignment(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
+func (controller) SerialDevice(w http.ResponseWriter, r *http.Request) {
+	var device models.SerialDevice
+	if err := json.Unmarshal(api.ReadBody(r), &device); err != nil || strings.TrimSpace(device.ComPort) == "" || device.Baud <= 0 {
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "A serial port and positive baud rate are required."})
+		return
+	}
+	dialEngineProd.assignmentMu.Lock()
+	defer dialEngineProd.assignmentMu.Unlock()
+	dialEngineProd.StopAll("serial device changed")
+	numPadProd.ReleaseAll("serial device changed")
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	next := *settings
+	next.SerialDevice = device
+	if err := store.Save(&next); err != nil {
+		api.WriteJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	settings = &next
+	api.WriteJSON(w, 200, map[string]any{"ok": true})
+}
+
+// SerialDeviceTest checks the selected serial driver and sends the
+// mic-stand controller's safe STOP command without saving settings.
+func (controller) SerialDeviceTest(w http.ResponseWriter, r *http.Request) {
+	var device models.SerialDevice
+	if err := json.Unmarshal(api.ReadBody(r), &device); err != nil || strings.TrimSpace(device.ComPort) == "" || device.Baud <= 0 {
+		logf("[test] USB serial test failed: choose a serial port and enter a positive baud rate")
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Choose a serial port and enter a positive baud rate."})
+		return
+	}
+	logf("[test] USB serial test started on %s @ %d baud", strings.TrimSpace(device.ComPort), device.Baud)
+	stateMu.Lock()
+	cam := settings.Camera
+	stateMu.Unlock()
+	if err := serialDevicePortConflict(cam, device); err != nil {
+		logf("[test] USB serial test failed: %v", err)
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	result := testSerialDevice(r.Context(), device)
+	if result.Cancelled {
+		logf("[test] USB serial test cancelled on %s — STOP was not sent", strings.TrimSpace(device.ComPort))
+	} else if result.OK {
+		logf("[test] USB serial test: OK — %s", result.Message)
+	} else {
+		logf("[test] USB serial test: FAILED — %s", result.Error)
+	}
+	status := 200
+	if !result.OK {
+		status = 400
+	}
+	api.WriteJSON(w, status, result)
+}
+
 func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		models.Settings
-		Strip *models.StripGestures `json:"strip"`
+		Strip        *models.StripGestures `json:"strip"`
+		SerialDevice *models.SerialDevice  `json:"serialDevice"`
 	}
 	if err := json.Unmarshal(api.ReadBody(r), &body); err != nil {
 		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Invalid settings object"})
@@ -508,6 +564,11 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	stateMu.Lock()
 	// The editor saves dial assignments independently. Older clients may
 	// still explicitly send these fields as part of a full settings save.
+	if body.SerialDevice == nil {
+		next.SerialDevice = settings.SerialDevice
+	} else {
+		next.SerialDevice = *body.SerialDevice
+	}
 	if next.Dials == nil {
 		next.Dials = settings.Dials
 	}

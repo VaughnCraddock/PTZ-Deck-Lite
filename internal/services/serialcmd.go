@@ -9,6 +9,7 @@ package services
 import (
 	"encoding/hex"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"ptzdecklite/internal/models"
@@ -63,9 +64,19 @@ func serialRunAction(dev models.SerialDevice, a *models.Action, phase string) Ac
 	if baud == 0 {
 		baud = 9600
 	}
+	command := strconv.Quote(string(buf))
+	if a.SerialEncoding == "hex" {
+		command = "hex:" + hex.EncodeToString(buf)
+	}
+	when := "release"
+	if phase == "down" {
+		when = "press"
+	}
 	if err := serialWrite(dev.ComPort, baud, buf, true); err != nil {
+		logf("[serial] Button %s command failed on %s @ %d baud: %s — %v", when, dev.ComPort, baud, command, err)
 		return ActionResult{OK: false, Error: err.Error()}
 	}
+	logf("[serial] Button %s command sent on %s @ %d baud: %s", when, dev.ComPort, baud, command)
 	return ActionResult{OK: true}
 }
 
