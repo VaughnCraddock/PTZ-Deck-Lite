@@ -4,6 +4,26 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.5.0 — 2026-12-20
+
+Settings are easier to read and navigate, and USB serial setup is
+easier to check. Your existing settings carry over unchanged.
+
+- **Settings layout.** Group Stream Deck+ dial assignments, touch
+  strip display, and strip gestures. Place USB serial settings
+  directly above Stream Deck configuration.
+- **USB serial test.** Check whether the selected port is present
+  and writable, then send STOP. The test can be cancelled during
+  the Arduino startup wait. The current Arduino command protocol
+  has no reply, so a successful write cannot confirm a board
+  acknowledgement.
+- **Serial command log.** Record the full transmitted command,
+  including line endings, for button and podium dial commands.
+- **Desktop restart.** Add a styled Restart app control to the
+  desktop navigation and relaunch the app through it.
+- **Typography.** Increase the Settings text size and spacing for
+  easier reading.
+
 ## v3.4.0 — 2026-12-20
 
 Version 3.4.0 ships two pieces of work together: Sam Sabin's

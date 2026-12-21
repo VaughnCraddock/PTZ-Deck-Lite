@@ -4,7 +4,7 @@
   --muted: #57686b;
   --line: #d4dedb;
   --accent: #13695d;
-  font: 15px/1.45 "Segoe UI", system-ui, sans-serif;
+  font: 16px/1.55 "Segoe UI", system-ui, sans-serif;
   color: var(--ink);
   background: #f1f4f2;
 }
@@ -26,7 +26,13 @@ body { max-width: none; margin: 0; font: inherit; }
 #viewNav .viewbtn span { width: 18px; font: 20px/1 "Segoe UI Symbol", sans-serif; text-align: center; }
 #viewNav .viewbtn:hover { background: #263b3d; }
 #viewNav .viewbtn.active { background: #294640; border-color: #3a5b53; color: #c3f8dc; }
-.rail-version { margin: auto 12px 0; color: #a7bcb6; font: 12px Consolas, monospace; }
+#restartApp {
+  display: flex; align-items: center; width: 100%; margin-top: auto; padding: 11px 13px;
+  text-align: left; border: 1px solid #3a5b53; border-radius: 6px;
+  background: #294640; color: #c3f8dc; font-size: 14px; font-weight: 600;
+}
+#restartApp:hover { background: #34584f; }
+.rail-version { margin: 0 12px; color: #a7bcb6; font: 12px Consolas, monospace; }
 .view { max-width: 1600px; margin-left: var(--rail); padding: 26px clamp(18px, 3vw, 48px) 40px; }
 .page-head, .panel > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .page-head { margin: 0 0 22px; }
@@ -88,9 +94,13 @@ button:focus-visible, summary:focus-visible, input:focus-visible, select:focus-v
 summary { font-weight: 600; cursor: pointer; }
 #statusCards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 9px; }
 #statusCards fieldset { min-width: 0; max-width: none; margin: 0; border: 1px solid var(--line); border-radius: 6px; overflow-wrap: anywhere; }
-#view-settings > fieldset { margin: 18px 0; padding: 14px 18px; }
-#view-settings label { display: inline-block; margin: 3px 4px 3px 0; }
-#view-settings > h1 .note { font: 13px Consolas, monospace; letter-spacing: 0; }
+#view-settings > fieldset { margin: 18px 0; padding: 16px 20px; }
+#view-settings label { display: inline-block; margin: 5px 6px 5px 0; line-height: 1.5; }
+#view-settings legend { line-height: 1.4; }
+#view-settings > h1 .note { font: 14px/1.5 "Segoe UI", system-ui, sans-serif; letter-spacing: 0; }
+#view-settings .note, #view-settings > #status { font-size: 14px; line-height: 1.55; }
+#view-settings input:not([type="checkbox"], [type="range"], [type="color"]),
+#view-settings select, #view-settings textarea { min-height: 38px; padding: 7px 10px; }
 #view-settings .note, #view-settings > #status { color: var(--muted); }
 #view-settings fieldset { min-width: 0; }
 #grid { overflow-x: auto; }
@@ -98,6 +108,7 @@ summary { font-weight: 600; cursor: pointer; }
   :root { --rail: 0px; }
   .rail { position: sticky; inset: 0 0 auto; width: 100%; flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 15px; }
   #viewNav { display: flex; }
+  #restartApp { width: auto; margin: 0; padding: 8px; }
   #viewNav .viewbtn { padding: 8px; }
   #viewNav .viewbtn span, .rail-version { display: none; }
 }

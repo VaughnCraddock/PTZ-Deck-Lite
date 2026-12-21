@@ -14,7 +14,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "3.4.0"
+const appVersion = "3.5.0"
 
 // minimizedArg is passed ONLY by the start-on-login entry
 // (autostart.go): the app starts exactly as usual — tray icon, web
@@ -258,13 +258,46 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	var windowErr error
 	if desktop {
 		show := make(chan struct{}, 1)
+		var restartMu sync.Mutex
+		restart := func(hidden bool) error {
+			restartMu.Lock()
+			defer restartMu.Unlock()
+			select {
+			case <-quitCh:
+				return nil
+			default:
+			}
+			if err := restartExecutable(hidden); err != nil {
+				return err
+			}
+			requestQuit()
+			return nil
+		}
 		startDesktopTray(func() {
 			select {
 			case show <- struct{}{}:
 			default:
 			}
+		}, func() {
+			if err := restart(minimized); err != nil {
+				logf("[tray] Restart failed: %v", err)
+			}
 		}, requestQuit)
-		windowErr = window(routes(), minimized && background, background, show, quitCh)
+		desktopMux := http.NewServeMux()
+		desktopMux.Handle("/", routes())
+		desktopMux.HandleFunc("POST /desktop/restart", func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Content-Type") != "application/json" {
+				http.Error(w, "Expected JSON", http.StatusUnsupportedMediaType)
+				return
+			}
+			if err := restart(false); err != nil {
+				logf("[desktop] Restart failed: %v", err)
+				http.Error(w, "Could not relaunch PTZ Deck Lite.", http.StatusInternalServerError)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+		windowErr = window(desktopMux, minimized && background, background, show, quitCh)
 	} else {
 		select {
 		case <-ctx.Done():
@@ -290,14 +323,11 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	return windowErr
 }
 
-func startDesktopTray(openSettings, requestQuit func()) {
+func startDesktopTray(openSettings, restart, requestQuit func()) {
 	startTray(trayActions{
 		openSettings: openSettings,
-		restart: func() {
-			restartExecutable()
-			requestQuit()
-		},
-		quit: requestQuit,
+		restart:      restart,
+		quit:         requestQuit,
 		networkAccess: func() bool {
 			stateMu.Lock()
 			defer stateMu.Unlock()

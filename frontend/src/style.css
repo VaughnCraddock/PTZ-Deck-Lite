@@ -124,13 +124,24 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 .button-workspace #applyBtn:hover { background: #124774; }
 .button-workspace #editor > p:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; margin-bottom: 0; }
 .button-workspace :is(button, select, input):focus-visible { outline: 3px solid #1776b8; outline-offset: 2px; }
-.button-workspace #dialPanel:not([hidden]) { display: flex; flex-wrap: wrap; gap: 10px; }
+.button-workspace #dialPanel:not([hidden]) {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); align-items: start; gap: 12px;
+}
+.button-workspace .dial-group {
+  display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 9px;
+  min-width: 0; height: 100%; padding: 12px; border: 1px solid #d4e0e8;
+  border-radius: 10px; background: #f7fafc;
+}
+.button-workspace .dial-group h3 {
+  margin: 0; padding: 0 0 8px; border-bottom: 1px solid #dce6ec;
+  color: #294765; font-size: 15px;
+}
 .button-workspace #dialPanel label {
-  display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; max-width: 100%;
+  display: flex; flex-direction: column; min-width: 0; max-width: 100%;
   gap: 4px; margin: 0; font-size: 13px; font-weight: 600;
 }
-.button-workspace #dialPanel select { min-width: 0; width: auto; align-self: stretch; }
-.button-workspace #dialPanel p { flex-basis: 100%; margin: 0; }
+.button-workspace #dialPanel select { min-width: 0; width: 100%; }
+.button-workspace #dialPanel > p { grid-column: 1 / -1; margin: 0; }
 .dial-label { display: inline-flex; align-items: center; gap: 0.45em; }
 .dial-icon {
   position: relative;
@@ -156,6 +167,8 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
   .button-workspace #grid { gap: 5px; padding-inline: 8px; }
   #grid .layout-key { padding-inline: 5px; }
   #grid .layout-key strong { font-size: 12px; }
+  .button-workspace #dialPanel:not([hidden]) { grid-template-columns: minmax(0, 1fr); }
+  .button-workspace .dial-group { height: auto; }
   .button-workspace table, .button-workspace tbody, .button-workspace tr, .button-workspace td { display: block; width: 100%; }
   .button-workspace td { padding: 3px 0 8px; border: 0; }
   .button-workspace td:first-child { width: auto; padding-top: 8px; border-top: 1px solid var(--border); }

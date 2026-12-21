@@ -140,20 +140,7 @@
   <p class="note">"Use this camera now" takes effect <b>immediately</b> — no restart, the next button press uses the new camera.</p>
 </fieldset>
 
-<fieldset id="serialPanel">
-  <legend>USB serial device — mic stand / podium lift (optional)</legend>
-  <label>Name <input id="sdName" size="22"></label>
-  <label>COM port <select id="sdPort"></select> <button id="sdRefresh" type="button">Refresh ports</button>
-    or type one <input id="sdPortCustom" size="8" placeholder="COM3"></label>
-  <label>Baud <input id="sdBaud" type="number" size="7"></label>
-  <label><input id="sdSpeedArg" type="checkbox"> Stand firmware accepts a speed number (sends e.g. <b>FWD 120</b>) — only for the older speed sketch; leave off for the plain FWD/REV/STOP sketch, where a dial controls stand speed by pulsing instead</label>
-  <p class="note">For an Arduino-style controller on a USB COM port (e.g. the mic stand: COM3, 9600 baud,
-  commands <b>FWD</b> = raise, <b>REV</b> = lower, <b>STOP</b> = stop). Give a button the action
-  <b>“Serial device: send command”</b> below — payload on press, release payload on release (hold-to-move).
-  Only ONE program can own a COM port: if the Python serial bridge is running, close it first (and close
-  this app before using the bridge again). The first press after startup can take ~2 seconds — opening
-  the port reboots the Arduino; the port then stays open.</p>
-</fieldset>
+
 
 <fieldset id="switcherPanel">
   <legend>Video switcher — ATEM (optional)</legend>
@@ -219,6 +206,22 @@
   <label><input id="startOnLogin" type="checkbox"> Start PTZ Deck Lite when I sign in to Windows (starts minimized in the tray)</label>
   <span id="startOnLoginState" class="note"></span>
   <p class="note">ON: Windows starts the app by itself when you sign in — it lives in the tray by the clock and does not open the editor in your browser. OFF (the standard setting): the app only runs when you start it yourself. This is off unless you choose it here.</p>
+</fieldset>
+
+<fieldset id="serialPanel">
+  <legend>USB serial device — mic stand / podium lift (optional)</legend>
+  <label>Name <input id="sdName" size="22"></label>
+  <label>COM port <select id="sdPort"></select> <button id="sdRefresh" type="button">Refresh ports</button>
+    or type one <input id="sdPortCustom" size="8" placeholder="COM3"></label>
+  <label>Baud <input id="sdBaud" type="number" size="7"></label>
+  <label><input id="sdSpeedArg" type="checkbox"> Stand firmware accepts a speed number (sends e.g. <b>FWD 120</b>) — only for the older speed sketch; leave off for the plain FWD/REV/STOP sketch, where a dial controls stand speed by pulsing instead</label>
+  <p><button type="button" id="confirmSerial">Confirm USB serial changes</button> <button type="button" id="testSerial">Test USB serial</button> <span id="serialSaveStatus" role="status"></span></p>
+  <p class="note">For an Arduino-style controller on a USB COM port (e.g. the mic stand: COM3, 9600 baud,
+  commands <b>FWD</b> = raise, <b>REV</b> = lower, <b>STOP</b> = stop). Give a button the action
+  <b>“Serial device: send command”</b> below — payload on press, release payload on release (hold-to-move).
+  Only ONE program can own a COM port: if the Python serial bridge is running, close it first (and close
+  this app before using the bridge again). The first press after startup can take ~2 seconds — opening
+  the port reboots the Arduino; the port then stays open. Test USB serial checks that the selected COM port is listed and writable, then sends STOP. The Arduino command protocol has no reply, so the test cannot confirm a board acknowledgement.</p>
 </fieldset>
 
 <fieldset>
@@ -401,6 +404,8 @@
 
 <fieldset id="dialPanel" hidden>
   <legend>Stream Deck + dials (optional)</legend>
+  <section class="dial-group" aria-labelledby="dialAssignmentsTitle">
+  <h3 id="dialAssignmentsTitle">Dial assignments</h3>
   <label><span class="dial-label"><span class="dial-icon" aria-hidden="true"></span>Dial 1</span>
     <select id="dialFn0" name="0">
       <option value="unused">Not set — dial does nothing</option>
@@ -437,12 +442,18 @@
       <option value="podium">Podium stand (raise / lower)</option>
     </select>
   </label>
+  </section>
+  <section class="dial-group" aria-labelledby="stripDisplayTitle">
+  <h3 id="stripDisplayTitle">Touch strip display</h3>
   <label>Touch strip display
     <select id="stripDisplay" name="display"><option value="labels">Dial labels</option><option value="camera">Live camera feed</option></select>
   </label>
   <label>Touch strip video rotation
     <select id="stripDisplayRotation" name="displayRotation"><option value="0">Original</option><option value="90">90&deg; clockwise</option><option value="180">180&deg;</option><option value="270">90&deg; counterclockwise</option></select>
   </label>
+  </section>
+  <section class="dial-group" aria-labelledby="stripGesturesTitle">
+  <h3 id="stripGesturesTitle">Touch strip gestures</h3>
   <label>Strip tap
     <select id="stripTap" name="tap">
       <option value="unused">Not set — tap does nothing</option>
@@ -471,6 +482,7 @@
       <option value="fine-all">Switch fine mode on/off for all dials</option>
     </select>
   </label>
+  </section>
   <p id="dialSaveState" role="status"></p>
   <p class="note">Dial and touch strip assignments apply as soon as you select them.
   Turning a dial moves the camera (or raises/lowers the podium

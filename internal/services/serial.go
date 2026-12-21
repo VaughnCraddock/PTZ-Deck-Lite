@@ -11,6 +11,7 @@
 package services
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"runtime"
@@ -95,6 +96,16 @@ func (m *serialManagerT) stateFor(path string, create bool) *serialPortState {
 // write sends bytes on a cached port, opening it first if needed.
 // waitForBoot=true applies the Arduino reboot wait (mic-stand path).
 func (m *serialManagerT) write(path string, baud int, data []byte, waitForBoot bool) error {
+	return m.writeContext(context.Background(), path, baud, data, waitForBoot)
+}
+
+// writeContext is write with cancellation support for tests that have a
+// meaningful delay before sending. A serial open itself may still briefly
+// reset a USB Arduino, but cancellation prevents the command being written.
+func (m *serialManagerT) writeContext(ctx context.Context, path string, baud int, data []byte, waitForBoot bool) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	path = strings.TrimSpace(path)
 	if path == "" {
 		return fmt.Errorf("no COM port selected")
@@ -123,13 +134,26 @@ func (m *serialManagerT) write(path string, baud int, data []byte, waitForBoot b
 		// An Arduino reboots when its port opens (~2 s); the first command
 		// waits for it, like the reference serial bridge does.
 		if elapsed := time.Since(state.openedAt); elapsed < 1700*time.Millisecond {
-			wait := m.wait
-			if wait == nil {
-				wait = time.Sleep
+			delay := 1700*time.Millisecond - elapsed
+			if m.wait != nil {
+				m.wait(delay)
+			} else {
+				timer := time.NewTimer(delay)
+				defer timer.Stop()
+				select {
+				case <-timer.C:
+				case <-ctx.Done():
+					return ctx.Err()
+				}
 			}
-			wait(1700*time.Millisecond - elapsed)
+		}
+		if err := ctx.Err(); err != nil {
+			return err
 		}
 		state.firstWait = true
+	}
+	if err := ctx.Err(); err != nil {
+		return err
 	}
 	_, err := state.port.Write(data)
 	if err != nil {

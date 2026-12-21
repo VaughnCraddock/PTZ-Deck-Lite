@@ -51,8 +51,8 @@ function getButton(key) {
   return b;
 }
 
-async function api(path, body) {
-  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+async function api(path, body, signal) {
+  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal } : { signal };
   const res = await fetch(path, opt);
   return res.json();
 }
@@ -506,7 +506,71 @@ function applyStripToForm() {
   set('stripSwipeLeft', s.swipeLeft);
   set('stripSwipeRight', s.swipeRight);
 }
+$('serialPanel').addEventListener('input', () => {
+  $('serialSaveStatus').textContent = 'Changes pending confirmation.';
+});
+$('confirmSerial').onclick = async () => {
+  const panel = $('serialPanel');
+  const message = $('serialSaveStatus');
+  const device = collectSerialDevice();
+  if (!Number.isSafeInteger(device.baud) || device.baud <= 0 || !$('sdBaud').checkValidity()) {
+    message.textContent = 'Enter a positive whole number for the baud rate.';
+    return;
+  }
+  panel.disabled = true;
+  try {
+    const result = await api('/api/serial-device', device);
+    if (!result.ok) throw new Error(result.error || 'Save failed');
+    settings.serialDevice = device;
+    message.textContent = 'USB serial changes saved.';
+  } catch (err) { message.textContent = 'Could not save changes: ' + err.message; }
+  finally { panel.disabled = false; }
+};
+let serialTestController = null;
+$('testSerial').onclick = async () => {
+  if (serialTestController) {
+    serialTestController.abort();
+    return;
+  }
+  const message = $('serialSaveStatus');
+  const device = collectSerialDevice();
+  if (!Number.isSafeInteger(device.baud) || device.baud <= 0 || !$('sdBaud').checkValidity()) {
+    message.textContent = 'Enter a positive whole number for the baud rate.';
+    return;
+  }
+  const controller = new AbortController();
+  serialTestController = controller;
+  $('testSerial').textContent = 'Cancel test';
+  message.textContent = 'Checking driver and sending safe STOP command…';
+  try {
+    const result = await api('/api/serial-device-test', device, controller.signal);
+    if (!result.ok) throw new Error(result.error || 'Serial test failed');
+    message.textContent = result.message;
+  } catch (err) {
+    message.textContent = err.name === 'AbortError'
+      ? 'Test cancelled. STOP may already have been sent if cancellation arrived during the write; opening the port may also have briefly reset the Arduino.'
+      : 'Serial test failed: ' + err.message;
+  } finally {
+    if (serialTestController === controller) serialTestController = null;
+    $('testSerial').textContent = 'Test USB serial';
+  }
+};
+
+async function refreshSerialPorts() {
+  try {
+    const r = await api('/api/serial-ports');
+    const ports = r.ports || [];
+    const selectedPort = $('sdPort').value;
+    $('sdPort').innerHTML = ports.length ? ports.map(p => `<option value="${esc(p.path)}">${esc(p.path)}${p.manufacturer ? ' — ' + esc(p.manufacturer) : ''}</option>`).join('') : '<option value="">No serial ports found</option>';
+    if (selectedPort) {
+      if (![...$('sdPort').options].some(o => o.value === selectedPort)) $('sdPort').add(new Option(selectedPort, selectedPort));
+      $('sdPort').value = selectedPort;
+    }
+  } catch (e) { /* optional */ }
+}
+
 function applySerialDeviceToForm() {
+  $('serialSaveStatus').textContent = '';
   const d = settings.serialDevice || { name: 'Mic Stand (Arduino)', comPort: 'COM3', baud: 9600 };
   $('sdName').value = d.name || '';
   $('sdBaud').value = d.baud || 9600;
@@ -568,14 +632,13 @@ async function saveAll() {
     if (!ok) { $('status').textContent = 'Save cancelled: the full settings could not be loaded, so nothing was overwritten.'; return; }
   }
   settings.camera = collectCamera();
-  settings.serialDevice = collectSerialDevice();
   settings.switcher = collectSwitcher();
   settings.deckModel = $('deckModel').value;
   settings.brightness = parseInt($('brightness').value, 10);
   settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
   // Dial and strip selections are persisted individually, including edits
   // from other windows. A general save must preserve those live assignments.
-  const { dials, strip, ...formSettings } = settings;
+  const { dials, strip, serialDevice, ...formSettings } = settings;
   const r = await api('/api/settings', formSettings);
   previewVer++;
   $('status').textContent = r.ok ? 'Saved ✔ — deck repainted.' : ('Save failed: ' + r.error);
@@ -746,14 +809,9 @@ async function init() {
   applyCameraToForm();
   applySwitcherToForm();
   loadPorts();
-  // serial-device port list mirrors the VISCA port list
-  try {
-    const r = await api('/api/serial-ports');
-    const ports = r.ports || [];
-    $('sdPort').innerHTML = ports.length ? ports.map(p => `<option value="${esc(p.path)}">${esc(p.path)}${p.manufacturer ? ' — ' + esc(p.manufacturer) : ''}</option>`).join('') : '<option value="">No serial ports found</option>';
-  } catch (e) { /* optional */ }
   applySerialDeviceToForm();
-  $('sdRefresh').onclick = () => init().catch(() => {});
+  await refreshSerialPorts();
+  $('sdRefresh').onclick = refreshSerialPorts;
   $('brightness').value = settings.brightness ?? 80; $('brightnessVal').textContent = (settings.brightness ?? 80) + '%';
   const sp = $('startupPreset');
   sp.innerHTML = '<option value="0">None — don\'t move the camera</option>' +

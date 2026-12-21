@@ -267,7 +267,14 @@ var dialEngineProd = newDialEngine(
 		if baud == 0 {
 			baud = 9600
 		}
-		return serialWrite(dev.ComPort, baud, []byte(text+"\n"), true)
+		wire := text + "\n"
+		err := serialWrite(dev.ComPort, baud, []byte(wire), true)
+		if err != nil {
+			logf("[serial] Podium dial command failed on %s @ %d baud: %q — %v", dev.ComPort, baud, wire, err)
+			return err
+		}
+		logf("[serial] Podium dial command sent on %s @ %d baud: %q", dev.ComPort, baud, wire)
+		return nil
 	},
 	func() (models.SerialDevice, []models.DialConfig, models.StripGestures) {
 		stateMu.Lock()

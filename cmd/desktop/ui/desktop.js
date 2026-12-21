@@ -1,5 +1,18 @@
 const byId = id => document.getElementById(id);
 
+byId('restartApp').onclick = async function () {
+  this.disabled = true;
+  this.textContent = 'Restarting...';
+  try {
+    const response = await fetch('/desktop/restart', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (!response.ok) throw new Error();
+  } catch {
+    this.disabled = false;
+    this.textContent = 'Restart app';
+    window.alert('Could not restart PTZ Deck Lite. Please try again.');
+  }
+};
+
 function setConnection(id, description, state) {
   const element = byId(id);
   element.textContent = description;
