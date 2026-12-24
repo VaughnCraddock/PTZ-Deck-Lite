@@ -248,6 +248,7 @@ func statusObj() map[string]any {
 	return map[string]any{
 		"deckModel":          settings.DeckModel,
 		"deck":               d,
+		"streamDock":         streamDock.infoSnapshot(),
 		"lastPressed":        lastPressed,
 		"lastCameraResult":   lastCameraResult,
 		"cameraType":         cameraTypeOf(settings.Camera),
@@ -623,6 +624,7 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	syncUSBPreview(false)
 	configureAtem()
 	deck.repaint(s, lastPressed)
+	streamDock.repaint(s, lastPressed)
 	// v2.5.0: the save may have flipped Number Pad Mode or
 	// changed pad assignments — bring the hook in line and
 	// repaint the assistant window.
@@ -770,7 +772,8 @@ func (controller) Scan(w http.ResponseWriter, r *http.Request) {
 func (controller) Repaint(w http.ResponseWriter, r *http.Request) {
 	_ = api.ReadBody(r)
 	res := deck.repaint(settings, lastPressed)
-	api.WriteJSON(w, 200, map[string]any{"ok": true, "deck": res})
+	sdRes := streamDock.repaint(settings, lastPressed)
+	api.WriteJSON(w, 200, map[string]any{"ok": true, "deck": res, "streamDock": sdRes})
 }
 
 func (controller) CameraTest(w http.ResponseWriter, r *http.Request) {
@@ -1128,6 +1131,7 @@ func (controller) RestoreSettings(raw []byte) error {
 	syncUSBPreview(false)
 	configureAtem()
 	deck.repaint(s, lastPressed)
+	streamDock.repaint(s, lastPressed)
 	// v2.5.0: a restore can flip Number Pad Mode too — bring
 	// the hook in line with the restored settings.
 	numPadProd.ApplySettings(s)

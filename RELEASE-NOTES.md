@@ -4,6 +4,34 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.6.0 — 2026-12-23
+
+PTZ Deck Lite now works with the VSDinside Stream Dock N3 out of
+the box, next to the Elgato Stream Decks it already supported.
+The N3 protocol support was measured on our own bench deck with
+PTZ Deck Interrogator — the connect sequence, the input map and
+the picture format were all verified against the real hardware
+before this driver was written. Your existing settings carry
+over unchanged.
+
+- **Stream Dock N3 support.** When an N3 is plugged in, Lite
+  finds it, runs its connect sequence and keeps it alive on its
+  own. No setup step and no vendor software needed.
+- **Keys.** The six picture keys (1A, 2A, 3A, 1B, 2B, 3B) are
+  Lite buttons 1 to 6 and show those buttons' labels, repainted
+  whenever a label, a button picture or the brightness changes.
+  The bottom row (1C, 2C, 3C) is buttons 7 to 9.
+- **Knobs.** The three knobs work like Stream Deck + dials:
+  K1, K2 and K3 are dials 1, 2 and 3. Turns and pushes run
+  whatever those dials are set to in Settings. The deck assigns
+  nothing itself — it only routes to the configuration you
+  already have.
+- **Live check still to come.** The protocol is proven with
+  this same deck on the bench relay, but this build has not yet
+  been run against the physical N3 itself — the bench deck is
+  attached to the relay board, not to a PC. That check comes
+  before this version is published.
+
 ## v3.5.0 — 2026-12-20
 
 Settings are easier to read and navigate, and USB serial setup is
