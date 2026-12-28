@@ -132,6 +132,24 @@ styling were contributed by Sam Sabin.
 10. Settings backup and restore, to move your button layout to
     another PC
 
+## What's new in this version (paste for the v3.9.0 update)
+
+Version 3.9 adds support for the VSDinside and Mirabox stream dock
+family, next to the Elgato Stream Decks already supported. Built-in
+profiles cover the N3, N4, N4 Pro, 293V3, Stream Dock XL, HSV 293S,
+Ajazz AKP153 and AKP153E, Streonor S15, M18, M18V3, N1 and K1 Pro,
+including their rebadged versions. Any other deck in this family
+can be added in Settings by declaring its layout: picture-key rows
+and columns, plain-key rows and columns, knob count, touch strip,
+and picture key size. The N4's touch strip soft keys and swipe
+gestures work as controls. A new deck's keys and knobs start
+unassigned, like every other control in Lite. The N3 support from
+the previous version is unchanged.
+
+For v3.9.0 the description, features, screenshots, privacy text,
+capability justification, and certification notes are unchanged
+from v3.5.0. Only the What's new text above is new.
+
 ## What's new in this version (paste for the v3.4.0 update)
 
 Version 3.4 adds dropdowns for serial button commands. Choose FWD,
