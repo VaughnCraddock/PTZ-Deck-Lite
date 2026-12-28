@@ -791,6 +791,7 @@ async function refreshStatus() {
   $('status').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''} ${status.message || ''}`;
   if (status.cameraType === ($('camType') ? $('camType').value : '')) renderCamPanel();
   updateNumPadState();
+  renderStreamDockPanel();
   renderDash();
 }
 
@@ -1508,5 +1509,120 @@ async function wireNumPad() {
   wireNetAccess();
   wireStartOnLogin();
   wireNumPad();
+
+// ---- VSDinside / Mirabox stream docks (v3.9.0) ----
+// The connected line, the unknown-deck notice and the built-in
+// model list come from /api/status (refreshed every 5 s). The
+// declaration form posts to its own endpoint, which saves
+// immediately; "Save all settings" never touches declarations.
+function hex4(n) { return (n >>> 0).toString(16).toUpperCase().padStart(4, '0'); }
+
+function renderStreamDockPanel() {
+  const conn = $('sdockConnected');
+  if (!conn) return;
+  const sd = status.streamDock || {};
+  if (sd.connected) {
+    let txt = 'Connected: ' + (sd.model || 'stream dock');
+    if (sd.universal) txt += ' (your Universal declaration)';
+    else if (sd.verified) txt += ' (built-in profile, bench-verified)';
+    else if (sd.profileId) txt += ' (built-in profile from public data, not bench-verified)';
+    if (sd.touchStrip) txt += ' - touch strip: input routed, strip display not painted';
+    if (sd.needsModeSwitch) txt += ' - note: this model boots into a built-in layer and needs a mode-switch command Lite does not send yet';
+    conn.textContent = txt;
+  } else {
+    conn.textContent = 'No VSDinside / Mirabox deck connected.';
+  }
+  const unk = $('sdockUnknown');
+  if (unk) {
+    const list = sd.unknownDecks || [];
+    unk.innerHTML = '';
+    for (const u of list) {
+      const span = document.createElement('span');
+      span.textContent = 'Detected an unknown deck (' + u.vid + ':' + u.pid + (u.serial ? ', serial ' + u.serial : '') + ') - no built-in profile and no declaration yet. ';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Declare this deck';
+      btn.onclick = () => {
+        $('udVid').value = u.vid; $('udPid').value = u.pid;
+        if (u.serial) $('udSerial').value = u.serial;
+        $('udName').focus();
+      };
+      unk.appendChild(span); unk.appendChild(btn); unk.appendChild(document.createElement('br'));
+    }
+  }
+  const prof = $('sdockProfiles');
+  if (prof && !prof.dataset.done && status.streamDockProfiles) {
+    prof.dataset.done = '1';
+    prof.innerHTML = '';
+    for (const pr of status.streamDockProfiles) {
+      const div = document.createElement('div');
+      div.className = 'note';
+      div.textContent = pr.name + ' - ' + pr.lcd + ' picture keys (' + pr.keySize + 'px), ' +
+        pr.plain + ' plain, ' + pr.knobs + ' knobs' + (pr.touchStrip ? ', touch strip' : '') +
+        (pr.sideScreen ? ', side screen (not painted)' : '') + ' - ' +
+        (pr.verified ? 'bench-verified' : 'from public data, not bench-verified') +
+        ' - IDs: ' + pr.usbIds.join(', ');
+      prof.appendChild(div);
+    }
+  }
+  renderUniversalDeckList();
+}
+
+function renderUniversalDeckList() {
+  const el = $('udList');
+  if (!el || !settings) return;
+  const list = settings.universalDecks || [];
+  el.innerHTML = '';
+  for (const u of list) {
+    const div = document.createElement('div');
+    div.className = 'note';
+    div.textContent = (u.name || 'Universal deck') + ' - ' + hex4(u.vid) + ':' + hex4(u.pid) +
+      (u.serial ? ' serial ' + u.serial : '') + ' - picture ' + u.lcdRows + 'x' + u.lcdCols +
+      ', plain ' + u.plainRows + 'x' + u.plainCols + ', ' + u.knobs + ' knobs' +
+      (u.touch ? ', touch' : '') + ', key size ' + (u.keySize || 64) + 'px. ';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.textContent = 'Delete';
+    btn.onclick = async () => {
+      const r = await api('/api/universal-deck', { action: 'delete', profile: { vid: u.vid, pid: u.pid, serial: u.serial || '' } });
+      if (r && r.ok) { settings.universalDecks = r.universalDecks || []; renderUniversalDeckList(); }
+    };
+    div.appendChild(btn);
+    el.appendChild(div);
+  }
+}
+
+function wireUniversalDeck() {
+  const btn = $('udSave');
+  if (!btn) return;
+  renderStreamDockPanel();
+  btn.onclick = async () => {
+    const vid = parseInt(($('udVid').value || '').trim(), 16);
+    const pid = parseInt(($('udPid').value || '').trim(), 16);
+    const st = $('udStatus');
+    if (!vid || isNaN(pid)) { st.textContent = 'Enter the vendor and product IDs in hex (Device Manager shows them as VID_xxxx and PID_xxxx).'; return; }
+    const profile = {
+      vid, pid,
+      serial: $('udSerial').value.trim(),
+      name: $('udName').value.trim(),
+      lcdRows: parseInt($('udLcdRows').value || '0', 10),
+      lcdCols: parseInt($('udLcdCols').value || '0', 10),
+      plainRows: parseInt($('udPlainRows').value || '0', 10),
+      plainCols: parseInt($('udPlainCols').value || '0', 10),
+      knobs: parseInt($('udKnobs').value || '0', 10),
+      keySize: parseInt($('udKeySize').value || '0', 10),
+      touch: $('udTouch').checked,
+    };
+    const r = await api('/api/universal-deck', { action: 'save', profile });
+    if (r && r.ok) {
+      settings.universalDecks = r.universalDecks || [];
+      st.textContent = 'Saved. If the deck is plugged in, Lite picks it up within a few seconds.';
+      renderUniversalDeckList();
+    } else {
+      st.textContent = 'Save failed: ' + ((r && r.error) || 'unknown error');
+    }
+  };
+}
+  wireUniversalDeck();
   showView('dashboard');
 })();

@@ -236,6 +236,30 @@
   <span class="note">When the app starts, it immediately sends the camera to this preset.</span>
   <button id="repaint">Repaint deck now</button>
   <button id="saveTop">Save all settings</button>
+<fieldset>
+  <legend>VSDinside / Mirabox stream docks</legend>
+  <p id="sdockConnected" class="note">No VSDinside / Mirabox deck connected.</p>
+  <p id="sdockUnknown" class="note"></p>
+  <p class="note">Lite knows the models in the built-in list below. Any other deck in this
+  family can be declared here: Lite saves the layout per device and drives it with the
+  family protocol. A declaration never assigns anything - the deck's keys and knobs start
+  unassigned, like every other control, until you assign them above.</p>
+  <label>Vendor ID (hex) <input id="udVid" size="6" placeholder="5548"></label>
+  <label>Product ID (hex) <input id="udPid" size="6" placeholder="1001"></label>
+  <label>Serial (optional) <input id="udSerial" size="14"></label>
+  <label>Name <input id="udName" size="24" placeholder="My deck"></label>
+  <label>Picture keys: rows <input id="udLcdRows" type="number" min="0" max="16" size="4"></label>
+  <label>columns <input id="udLcdCols" type="number" min="0" max="16" size="4"></label>
+  <label>Plain keys: rows <input id="udPlainRows" type="number" min="0" max="16" size="4"></label>
+  <label>columns <input id="udPlainCols" type="number" min="0" max="16" size="4"></label>
+  <label>Knobs <input id="udKnobs" type="number" min="0" max="8" size="4"></label>
+  <label>Picture key size (px) <input id="udKeySize" type="number" min="0" max="512" size="5" placeholder="64"></label>
+  <label><input id="udTouch" type="checkbox"> Touch interface (e.g. an LCD strip)</label>
+  <p><button type="button" id="udSave">Save declaration</button> <span id="udStatus" role="status"></span></p>
+  <div id="udList"></div>
+  <details><summary>Built-in models</summary><div id="sdockProfiles"></div></details>
+</fieldset>
+
   <p class="note">The grid below matches the selected model. If a real deck is plugged in, the server uses its actual size.
   <b>Close the official Elgato Stream Deck software</b> — both programs can't own the deck at the same time.</p>
 </fieldset>

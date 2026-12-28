@@ -249,6 +249,9 @@ func statusObj() map[string]any {
 		"deckModel":          settings.DeckModel,
 		"deck":               d,
 		"streamDock":         streamDock.infoSnapshot(),
+		// v3.9.0: the built-in stream-dock model table, for the
+		// editor's read-only profile list.
+		"streamDockProfiles": sdProfilesJSON(),
 		"lastPressed":        lastPressed,
 		"lastCameraResult":   lastCameraResult,
 		"cameraType":         cameraTypeOf(settings.Camera),
@@ -574,6 +577,16 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		next.Dials = settings.Dials
 	}
 	next.Dials = models.MigrateDials(next.Dials)
+	// v3.9.0: the Universal deck declarations are managed by
+	// their own endpoint; a full-settings save that carries no
+	// list (an older editor page) must not wipe them.
+	if next.UniversalDecks == nil {
+		next.UniversalDecks = settings.UniversalDecks
+	}
+	next.UniversalDecks = models.MigrateUniversalDecks(next.UniversalDecks)
+	if next.DeckVendorIDs == nil {
+		next.DeckVendorIDs = settings.DeckVendorIDs
+	}
 	if body.Strip == nil {
 		next.Strip = settings.Strip
 	} else {
@@ -1212,6 +1225,57 @@ func (controller) NumPad(w http.ResponseWriter, r *http.Request) {
 	st := numPadProd.Status()
 	logf("[numpad] Number Pad Mode toggled from the editor: enabled=%v active=%v", st.Enabled, st.Active)
 	api.WriteJSON(w, 200, map[string]any{"ok": true, "numPad": st})
+}
+
+// v3.9.0: Universal deck declarations (streamdock_profiles.go).
+// One declaration per call: "save" inserts or replaces the entry
+// with the same (VID, PID, serial); "delete" removes it. The
+// stream-dock monitor rescans every 2 seconds, so a declaration
+// saved for a plugged-in unknown deck takes effect on its own -
+// nothing here reconfigures a connected deck.
+func (controller) UniversalDeck(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Action  string                      `json:"action"`
+		Profile models.UniversalDeckProfile `json:"profile"`
+	}
+	if err := json.Unmarshal(api.ReadBody(r), &body); err != nil {
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Invalid universal deck object"})
+		return
+	}
+	if body.Action == "save" && body.Profile.VID == 0 {
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "A declaration needs a vendor ID"})
+		return
+	}
+	if body.Action != "save" && body.Action != "delete" {
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Unknown action"})
+		return
+	}
+	stateMu.Lock()
+	list := make([]models.UniversalDeckProfile, 0, len(settings.UniversalDecks)+1)
+	replaced := false
+	for _, p := range settings.UniversalDecks {
+		same := p.VID == body.Profile.VID && p.PID == body.Profile.PID && p.Serial == body.Profile.Serial
+		switch {
+		case same && body.Action == "save":
+			list = append(list, body.Profile)
+			replaced = true
+		case same: // delete: drop it
+		default:
+			list = append(list, p)
+		}
+	}
+	if body.Action == "save" && !replaced {
+		list = append(list, body.Profile)
+	}
+	settings.UniversalDecks = models.MigrateUniversalDecks(list)
+	s := settings
+	stateMu.Unlock()
+	if err := store.Save(s); err != nil {
+		api.WriteJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
+	logf("[streamdock] Universal deck declaration %s: %04X:%04X (%d declared)", body.Action, body.Profile.VID, body.Profile.PID, len(s.UniversalDecks))
+	api.WriteJSON(w, 200, map[string]any{"ok": true, "universalDecks": s.UniversalDecks})
 }
 
 func (controller) NumPadAssistant(w http.ResponseWriter, r *http.Request) {

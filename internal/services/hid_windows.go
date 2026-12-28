@@ -30,6 +30,9 @@ var (
 	procHidDGetAttrs            = hidDLL.NewProc("HidD_GetAttributes")
 	procHidDSetFeature          = hidDLL.NewProc("HidD_SetFeature")
 	procHidDGetSerial           = hidDLL.NewProc("HidD_GetSerialNumberString")
+	procHidDGetPreparsed        = hidDLL.NewProc("HidD_GetPreparsedData")
+	procHidDFreePreparsed       = hidDLL.NewProc("HidD_FreePreparsedData")
+	procHidPGetCaps             = hidDLL.NewProc("HidP_GetCaps")
 	procSetupDiGetClassDevs     = setupapiDLL.NewProc("SetupDiGetClassDevsW")
 	procSetupDiEnumDeviceIfaces = setupapiDLL.NewProc("SetupDiEnumDeviceInterfaces")
 	procSetupDiGetIfaceDetail   = setupapiDLL.NewProc("SetupDiGetDeviceInterfaceDetailW")
@@ -56,6 +59,48 @@ type hiddAttributes struct {
 	VendorID      uint16
 	ProductID     uint16
 	VersionNumber uint16
+}
+
+// hidpCaps mirrors HIDP_CAPS (hidpi.h): every field is a USHORT.
+type hidpCaps struct {
+	Usage                    uint16
+	UsagePage                uint16
+	InputReportByteLength    uint16
+	OutputReportByteLength   uint16
+	FeatureReportByteLength  uint16
+	Reserved                 [17]uint16
+	NumberLinkCollectionNode uint16
+	NumberInputButtonCaps    uint16
+	NumberInputValueCaps     uint16
+	NumberInputDataIndices   uint16
+	NumberOutputButtonCaps   uint16
+	NumberOutputValueCaps    uint16
+	NumberOutputDataIndices  uint16
+	NumberFeatureButtonCaps  uint16
+	NumberFeatureValueCaps   uint16
+	NumberFeatureDataIndices uint16
+}
+
+// hidpStatusSuccess is HIDP_STATUS_SUCCESS from hidpi.h.
+const hidpStatusSuccess = 0x00110000
+
+// usagePageOf reads a device handle's top-level collection usage
+// page via HidD_GetPreparsedData + HidP_GetCaps. Any failure
+// returns 0 ("unknown") — enumeration must never lose a device
+// over a caps read.
+func usagePageOf(h windows.Handle) uint16 {
+	var preparsed uintptr
+	r, _, _ := procHidDGetPreparsed.Call(uintptr(h), uintptr(unsafe.Pointer(&preparsed)))
+	if r == 0 || preparsed == 0 {
+		return 0
+	}
+	defer procHidDFreePreparsed.Call(preparsed)
+	var caps hidpCaps
+	status, _, _ := procHidPGetCaps.Call(preparsed, uintptr(unsafe.Pointer(&caps)))
+	if int32(status) != hidpStatusSuccess {
+		return 0
+	}
+	return caps.UsagePage
 }
 
 func init() {
@@ -115,8 +160,9 @@ func enumerateHID() []hidDeviceInfo {
 		if r, _, _ := procHidDGetSerial.Call(uintptr(h), uintptr(unsafe.Pointer(&sbuf[0])), uintptr(len(sbuf)*2)); r != 0 {
 			serial = windows.UTF16ToString(sbuf)
 		}
+		usagePage := usagePageOf(h)
 		windows.CloseHandle(h)
-		out = append(out, hidDeviceInfo{Path: path, VendorID: attrs.VendorID, ProductID: attrs.ProductID, Serial: serial})
+		out = append(out, hidDeviceInfo{Path: path, VendorID: attrs.VendorID, ProductID: attrs.ProductID, Serial: serial, UsagePage: usagePage})
 	}
 	return out
 }

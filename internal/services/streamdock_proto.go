@@ -72,14 +72,23 @@ var sdCommandSet = map[string]bool{
 // sdPacket builds one 1024-byte command report: prefix, command
 // name at offset 5, zeros elsewhere. It refuses LOG by name and
 // any command outside the verified set.
-func sdPacket(name string) ([]byte, error) {
+func sdPacket(name string) ([]byte, error) { return sdPacketSized(name, streamDockOutSize) }
+
+// sdPacketSized is sdPacket at an explicit report size. Most of
+// the family speaks 1024-byte reports; one HSV revision speaks
+// 512 (Companion's HSV-293S-2, v3.9.0). The command set and the
+// LOG refusal apply at every size.
+func sdPacketSized(name string, size int) ([]byte, error) {
 	if name == "LOG" {
 		return nil, fmt.Errorf("streamdock: LOG is never sent to this deck (unconfirmed flash behaviour)")
 	}
 	if !sdCommandSet[name] {
 		return nil, fmt.Errorf("streamdock: command %q is not in the verified N3 command set", name)
 	}
-	pkt := make([]byte, streamDockOutSize)
+	if size <= 0 {
+		size = streamDockOutSize
+	}
+	pkt := make([]byte, size)
 	copy(pkt, sdPrefix)
 	copy(pkt[5:], name)
 	return pkt, nil
@@ -88,16 +97,23 @@ func sdPacket(name string) ([]byte, error) {
 // sdClearPacket builds a CLE report. key is 1..6, or 0xFF for all
 // keys (the init recipe uses all-keys; a clear only takes effect
 // once STP commits it).
-func sdClearPacket(key byte) []byte {
-	pkt, _ := sdPacket("CLE")
+func sdClearPacket(key byte) []byte { return sdClearPacketSized(key, streamDockOutSize) }
+
+// sdClearPacketSized is sdClearPacket at an explicit report size.
+func sdClearPacketSized(key byte, size int) []byte {
+	pkt, _ := sdPacketSized("CLE", size)
 	pkt[11] = key
 	return pkt
 }
 
 // sdBrightnessPacket builds a LIG report with the brightness
 // percent (0..100) at offset 10.
-func sdBrightnessPacket(pct int) []byte {
-	pkt, _ := sdPacket("LIG")
+func sdBrightnessPacket(pct int) []byte { return sdBrightnessPacketSized(pct, streamDockOutSize) }
+
+// sdBrightnessPacketSized is sdBrightnessPacket at an explicit
+// report size.
+func sdBrightnessPacketSized(pct int, size int) []byte {
+	pkt, _ := sdPacketSized("LIG", size)
 	pkt[10] = byte(clampI(pct, 0, 100))
 	return pkt
 }
@@ -106,42 +122,66 @@ func sdBrightnessPacket(pct int) []byte {
 // DIS, CLE all, LBLIG, LIG 100, CLE all. The six key-image uploads
 // follow (the driver's repaint sends them, right after the recipe's
 // own LIG 100, at the user's brightness setting).
-func sdInitPackets() [][]byte {
-	dis, _ := sdPacket("DIS")
-	lbl, _ := sdPacket("LBLIG")
+func sdInitPackets() [][]byte { return sdInitPacketsSized(streamDockOutSize) }
+
+// sdInitPacketsSized is sdInitPackets at an explicit report
+// size. The recipe itself is the N3-verified one; it is the only
+// connect recipe this family is known to accept, so every
+// profile (v3.9.0) starts from it.
+func sdInitPacketsSized(size int) [][]byte {
+	dis, _ := sdPacketSized("DIS", size)
+	lbl, _ := sdPacketSized("LBLIG", size)
 	return [][]byte{
 		dis,
-		sdClearPacket(0xFF),
+		sdClearPacketSized(0xFF, size),
 		lbl,
-		sdBrightnessPacket(100),
-		sdClearPacket(0xFF),
+		sdBrightnessPacketSized(100, size),
+		sdClearPacketSized(0xFF, size),
 	}
 }
 
 // sdImagePackets frames one key image upload: the BAT header, the
 // JPEG in bare 1024-byte chunks (last chunk zero-padded), and the
-// STP commit.
+// STP commit. It keeps the original N3 contract: keys 1..6 only.
 func sdImagePackets(key int, jpeg []byte) ([][]byte, error) {
 	if key < 1 || key > streamDockKeyCount {
 		return nil, fmt.Errorf("streamdock: key %d out of range 1..%d", key, streamDockKeyCount)
 	}
-	hdr, err := sdPacket("BAT")
+	return sdImagePacketsFor(streamDockKeyCount, streamDockOutSize, key, jpeg)
+}
+
+// sdImagePacketsFor is sdImagePackets parameterized (v3.9.0):
+// keyCount is the deck's picture-key count (the valid BAT key
+// range is 1..keyCount on the N3, but larger family models
+// number their upload slots beyond the key count — the XL
+// reaches 32 — so the range check is against the profile's own
+// upload numbering, capped by maxUploadID), and size is the
+// report size the JPEG is chunked into.
+func sdImagePacketsFor(keyCount int, size int, key int, jpeg []byte) ([][]byte, error) {
+	if size <= 0 {
+		size = streamDockOutSize
+	}
+	if key < 1 || key > 255 {
+		return nil, fmt.Errorf("streamdock: upload key %d out of range 1..255", key)
+	}
+	_ = keyCount // kept for call-site clarity; the range check is the byte range above
+	hdr, err := sdPacketSized("BAT", size)
 	if err != nil {
 		return nil, err
 	}
 	binary.BigEndian.PutUint32(hdr[8:12], uint32(len(jpeg)))
 	hdr[12] = byte(key)
 	packets := [][]byte{hdr}
-	for off := 0; off < len(jpeg); off += streamDockOutSize {
-		chunk := make([]byte, streamDockOutSize)
-		end := off + streamDockOutSize
+	for off := 0; off < len(jpeg); off += size {
+		chunk := make([]byte, size)
+		end := off + size
 		if end > len(jpeg) {
 			end = len(jpeg)
 		}
 		copy(chunk, jpeg[off:end])
 		packets = append(packets, chunk)
 	}
-	stp, err := sdPacket("STP")
+	stp, err := sdPacketSized("STP", size)
 	if err != nil {
 		return nil, err
 	}
@@ -208,11 +248,26 @@ var sdKnobTurn = map[byte]struct {
 // 90 degrees clockwise (the deck renders uploads 90 degrees
 // counter-clockwise), JPEG-encoded.
 func sdPrepareKeyImage(img image.Image) []byte {
-	norm := image.NewNRGBA(image.Rect(0, 0, streamDockKeySize, streamDockKeySize))
-	if img.Bounds().Dx() == streamDockKeySize && img.Bounds().Dy() == streamDockKeySize {
+	return sdPrepareKeyImageFor(img, streamDockKeySize, 90)
+}
+
+// sdPrepareKeyImageFor is sdPrepareKeyImage parameterized
+// (v3.9.0): the picture-key size and the clockwise pre-rotation
+// come from the deck's profile. A pre-rotation of 0 skips the
+// rotation entirely (the M18 family renders uploads upright per
+// the public data).
+func sdPrepareKeyImageFor(img image.Image, size int, preRotateCW int) []byte {
+	if size <= 0 {
+		size = streamDockKeySize
+	}
+	norm := image.NewNRGBA(image.Rect(0, 0, size, size))
+	if img.Bounds().Dx() == size && img.Bounds().Dy() == size {
 		draw.Draw(norm, norm.Bounds(), img, img.Bounds().Min, draw.Src)
 	} else {
 		draw.ApproxBiLinear.Scale(norm, norm.Bounds(), img, img.Bounds(), draw.Src, nil)
 	}
-	return encodeJPEG(rotateLayer(norm, 90), 85)
+	if preRotateCW%360 != 0 {
+		return encodeJPEG(rotateLayer(norm, preRotateCW), 85)
+	}
+	return encodeJPEG(norm, 85)
 }

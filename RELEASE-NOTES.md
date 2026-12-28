@@ -4,6 +4,36 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.9.0 — 2026-12-28
+
+Lite now supports the whole VSDinside / Mirabox stream dock family,
+not just the N3. Built-in profiles cover 14 models — the N3, N4,
+N4 Pro, 293V3, Stream Dock XL, HSV 293S, Ajazz AKP153 and AKP153E,
+Streonor S15, M18, M18V3, N1, K1 Pro and their rebadges — and any
+other deck in the family can be added by declaring its layout in
+Settings (picture-key rows and columns, plain-key rows and columns,
+knob count, touch strip, key size). A declaration is saved per
+device and never assigns anything: a new deck's keys and knobs
+start unassigned, like every other control in Lite.
+
+- **One verified model, the rest from public data.** The N3 profile
+  is the bench-verified driver from v3.6.0 and is unchanged. The
+  other profiles were built from public data (Bitfocus Companion's
+  surface module and the OpenDeck community plugins) and are marked
+  "from public data, not bench-verified" in Settings until each one
+  gets bench time.
+- **N4 family.** 5 x 2 picture keys, four knobs, and the touch
+  strip's four soft keys and swipe gestures. The strip soft keys
+  and knob pushes do not send press/release pairs on this hardware;
+  Lite synthesizes a tap from the events they do send. The strip's
+  own display is not painted in this version.
+- **Known limits.** The Mirabox N1 boots into a built-in numpad
+  layer and needs a mode-switch command this driver does not send
+  yet. The Stream Dock XL's LED strips and the K1 Pro's RGB ring
+  are not driven. Picture painting on models other than the N3
+  follows each model's published key size and rotation, unverified
+  on hardware.
+
 ## v3.6.0 — 2026-12-23
 
 PTZ Deck Lite now works with the VSDinside Stream Dock N3 out of
