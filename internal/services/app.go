@@ -122,7 +122,7 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// v2.3.0: dial events (Stream Deck +) feed the dial engine
 	// (dials.go) — rotation, presses and strip touches.
 	deck.onDial = dialEngineProd.handleEvent
-	dialEngineProd.strip = deck.repaintStrip
+	dialEngineProd.strip = repaintDialStrips
 	deck.onKey = func(key int, phase string) { handleKey(key, phase, "deck") }
 	// v3.6.0: the VSDinside Stream Dock N3 (streamdock.go) routes
 	// through the same two doorways — its keys into handleKey, its

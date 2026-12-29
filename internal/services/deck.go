@@ -20,7 +20,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
-	"image/draw"
 	"sync"
 	"time"
 
@@ -38,6 +37,11 @@ type hidDeviceInfo struct {
 	VendorID  uint16
 	ProductID uint16
 	Serial    string
+	// UsagePage is the HID usage page of this collection
+	// (v3.9.0): the stream-dock family gate needs it (the
+	// vendor protocol lives on 0xFFA0). 0 means the platform
+	// could not report one — callers treat 0 as "unknown", not
+	// as "not the vendor page".
 	UsagePage uint16
 	Usage     uint16
 }
@@ -70,19 +74,18 @@ type deckInfoT struct {
 }
 
 type deckT struct {
-	openWarnings  map[string]bool      // failed HID paths, cleared after recovery or removal
-	videoBase     map[int]*image.NRGBA // clean frame to restore on release, even if capture stalls
-	uiHolds       map[int]map[string]time.Time
-	pulsePainted  map[int]bool
-	videoFrames   map[int]bool // targets displaying a camera frame, protected by mu
-	mu            sync.Mutex
-	transport     hidTransport
-	keepaliveStop chan struct{}
-	hw            models.HwModel
-	info          deckInfoT
-	keyStates     []bool
-	onKey         func(key int, phase string)
-	onDial        func(ev dialEvent)
+	openWarnings map[string]bool      // failed HID paths, cleared after recovery or removal
+	videoBase    map[int]*image.NRGBA // clean frame to restore on release, even if capture stalls
+	uiHolds      uiHoldTimes
+	pulsePainted map[int]bool
+	videoFrames  map[int]bool // targets displaying a camera frame, protected by mu
+	mu           sync.Mutex
+	transport    hidTransport
+	hw           models.HwModel
+	info         deckInfoT
+	keyStates    []bool
+	onKey        func(key int, phase string)
+	onDial       func(ev dialEvent)
 	// Camera and boom buttons have independent ordered queues. Remember the
 	// queue chosen on key-down until key-up, even if assignments change.
 	keyIsSerial func(int) bool
@@ -164,11 +167,8 @@ func (d *deckT) connect() bool {
 		}
 	}
 	for _, dev := range devices {
-		hw, ok := models.LookupHwModel(dev.VendorID, dev.ProductID)
-		if !ok {
-			continue
-		}
-		if hw.VSDN4 && (dev.UsagePage != 0xffa0 || dev.Usage != 1) {
+		hw, ok := models.HwModels[dev.ProductID]
+		if dev.VendorID != models.ElgatoVendorID || !ok {
 			continue
 		}
 		tr, err := hidOpenFn(dev.Path)
@@ -182,13 +182,6 @@ func (d *deckT) connect() bool {
 			}
 			continue
 		}
-		if hw.VSDN4 {
-			if err := initializeVSDN4(tr, 100); err != nil {
-				logf("[deck] Could not initialize %s: %v", hw.Name, err)
-				_ = tr.Close()
-				continue
-			}
-		}
 		delete(d.openWarnings, dev.Path)
 		d.mu.Lock()
 		d.videoFrames = nil
@@ -199,30 +192,10 @@ func (d *deckT) connect() bool {
 		d.hw = hw
 		d.info = deckInfoT{Connected: true, Model: hw.Name, ModelID: fmt.Sprintf("%04x", dev.ProductID), KeyCount: hw.KeyCount, IconSize: hw.IconSize}
 		d.keyStates = make([]bool, hw.KeyCount)
-		var keepaliveStop chan struct{}
-		if hw.VSDN4 {
-			keepaliveStop = make(chan struct{})
-			d.keepaliveStop = keepaliveStop
-		}
 		d.mu.Unlock()
 		fmt.Printf("[deck] Connected: %s, %d LCD keys, icon %dpx\n", hw.Name, hw.KeyCount, hw.IconSize)
-		if keepaliveStop != nil {
-			go d.keepVSDN4Alive(tr, keepaliveStop, hw.Name)
-		}
 		go func() {
-			if hw.VSDN4 {
-				if sized, ok := tr.(interface {
-					ReadLoopSize(int, func([]byte))
-				}); ok {
-					// Windows HID input report lengths include the leading report ID;
-					// the N4's 512-byte payload is exposed as a 513-byte report.
-					sized.ReadLoopSize(513, d.handleReport)
-				} else {
-					tr.ReadLoop(d.handleReport)
-				}
-			} else {
-				tr.ReadLoop(d.handleReport)
-			}
+			tr.ReadLoop(d.handleReport)
 			// The read loop ending means the deck went away: nothing it
 			// was driving may be left moving (v2.3.0 dead-man rule).
 			d.mu.Lock()
@@ -236,10 +209,6 @@ func (d *deckT) connect() bool {
 			}
 			dialEngineProd.StopAll("deck disconnected")
 			d.mu.Lock()
-			if d.keepaliveStop != nil {
-				close(d.keepaliveStop)
-				d.keepaliveStop = nil
-			}
 			tr.Close()
 			d.transport = nil
 			d.info = deckInfoT{}
@@ -251,193 +220,7 @@ func (d *deckT) connect() bool {
 	return false
 }
 
-func (d *deckT) keepVSDN4Alive(tr hidTransport, stop <-chan struct{}, name string) {
-	ticker := time.NewTicker(10 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-ticker.C:
-			d.mu.Lock()
-			if d.transport != tr {
-				d.mu.Unlock()
-				return
-			}
-			err := writeVSDN4Command(tr, []byte{'C', 'R', 'T', 0, 0, 'C', 'O', 'N', 'N', 'E', 'C', 'T'})
-			d.mu.Unlock()
-			if err != nil {
-				logf("[deck] %s keepalive failed: %v", name, err)
-				return
-			}
-		}
-	}
-}
-
-func writeVSDN4Command(tr hidTransport, command []byte) error {
-	report := make([]byte, 1025)
-	copy(report[1:], command)
-	return tr.Write(report)
-}
-
-func initializeVSDN4(tr hidTransport, brightness int) error {
-	// N4-family devices require DIS/LIG before they report button input.
-	for _, command := range [][]byte{
-		{'C', 'R', 'T', 0, 0, 'D', 'I', 'S'},
-		{'C', 'R', 'T', 0, 0, 'L', 'I', 'G', 0, 0, 0, 0},
-	} {
-		if err := writeVSDN4Command(tr, command); err != nil {
-			return err
-		}
-	}
-	if err := writeVSDN4Brightness(tr, brightness); err != nil {
-		return err
-	}
-	if err := writeVSDN4Command(tr, []byte{'C', 'R', 'T', 0, 0, 'C', 'L', 'E', 0, 0, 0, 0xff}); err != nil {
-		return err
-	}
-	return writeVSDN4Command(tr, []byte{'C', 'R', 'T', 0, 0, 'S', 'T', 'P'})
-}
-
-func writeVSDN4Brightness(tr hidTransport, pct int) error {
-	pct = clampI(pct, 0, 100)
-	return writeVSDN4Command(tr, []byte{'C', 'R', 'T', 0, 0, 'L', 'I', 'G', 0, 0, byte(pct)})
-}
-
-func writeVSDN4Key(tr hidTransport, key int, img image.Image) error {
-	if key < 0 || key >= 10 {
-		return fmt.Errorf("VSD N4 key index %d out of range", key)
-	}
-	// N4 panel wire slots are numbered in hardware order, which is distinct
-	// from the app's row-major key order.
-	wireKeys := [...]byte{11, 12, 13, 14, 15, 6, 7, 8, 9, 10}
-	return writeVSDN4Image(tr, wireKeys[key], img)
-}
-
-func writeVSDN4Image(tr hidTransport, wireKey byte, img image.Image) error {
-	jpegData := encodeJPEG(rotate180(img), 85)
-	length := len(jpegData)
-	command := []byte{'C', 'R', 'T', 0, 0, 'B', 'A', 'T', 0, 0, byte(length >> 8), byte(length), wireKey}
-	if err := writeVSDN4Command(tr, command); err != nil {
-		return err
-	}
-	for offset := 0; offset < len(jpegData); offset += 1024 {
-		report := make([]byte, 1025)
-		end := min(offset+1024, len(jpegData))
-		copy(report[1:], jpegData[offset:end])
-		if err := tr.Write(report); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func fillVSDN4Strip(tr hidTransport, strip image.Image) error {
-	bounds := strip.Bounds()
-	segmentWidth := bounds.Dx() / 4
-	for segment := 0; segment < 4; segment++ {
-		// The app renders one 800x100 row for the four encoder screens.
-		// N4 has four 176x112 panels, so center-crop each 200px segment
-		// to 176px and letterbox it vertically before encoding.
-		canvas := image.NewNRGBA(image.Rect(0, 0, 176, 112))
-		sourceX := bounds.Min.X + segment*segmentWidth + (segmentWidth-176)/2
-		destination := image.Rect(0, 6, 176, 106)
-		draw.Draw(canvas, destination, strip, image.Pt(sourceX, bounds.Min.Y), draw.Src)
-		if err := writeVSDN4Image(tr, byte(segment+1), canvas); err != nil {
-			return err
-		}
-	}
-	return writeVSDN4Command(tr, []byte{'C', 'R', 'T', 0, 0, 'S', 'T', 'P'})
-}
-
-func parseVSDN4Report(rep []byte) (key int, phase string, dial *dialEvent, ok bool) {
-	if len(rep) < 11 || !bytes.HasPrefix(rep, []byte("ACK")) || bytes.HasPrefix(rep, []byte("ACK\x00ARX\x00")) {
-		return 0, "", nil, false
-	}
-	code, state := rep[9], rep[10]
-	if code >= 1 && code <= 10 && state <= 1 {
-		phase = "up"
-		if state == 1 {
-			phase = "down"
-		}
-		return int(code - 1), phase, nil, true
-	}
-	if state == 0 {
-		var dialIndex, delta int
-		switch code {
-		case 0xa0:
-			dialIndex, delta = 0, -1
-		case 0xa1:
-			dialIndex, delta = 0, 1
-		case 0x50:
-			dialIndex, delta = 1, -1
-		case 0x51:
-			dialIndex, delta = 1, 1
-		case 0x90:
-			dialIndex, delta = 2, -1
-		case 0x91:
-			dialIndex, delta = 2, 1
-		case 0x70:
-			dialIndex, delta = 3, -1
-		case 0x71:
-			dialIndex, delta = 3, 1
-		default:
-			dialIndex = -1
-		}
-		if dialIndex >= 0 {
-			ev := dialEvent{Kind: dialEvRotate, Dial: dialIndex, Delta: delta}
-			return 0, "", &ev, true
-		}
-	}
-	var dialIndex int
-	switch code {
-	case 0x37, 0x40:
-		dialIndex = 0
-	case 0x35, 0x41:
-		dialIndex = 1
-	case 0x33, 0x42:
-		dialIndex = 2
-	case 0x36, 0x43:
-		dialIndex = 3
-	default:
-		dialIndex = -1
-	}
-	if dialIndex >= 0 {
-		ev := dialEvent{Kind: dialEvPress, Dial: dialIndex, Pressed: true}
-		return 0, "", &ev, true
-	}
-	return 0, "", nil, false
-}
-
 func (d *deckT) handleReport(rep []byte) {
-	if d.hw.VSDN4 {
-		key, phase, dial, ok := parseVSDN4Report(rep)
-		if !ok {
-			return
-		}
-		if dial != nil {
-			if dial.Kind == dialEvPress {
-				// The N4 protocol reports encoder clicks as a single event.
-				dial.Pressed = true
-				d.dispatchDial(*dial)
-				dial.Pressed = false
-				d.dispatchDial(*dial)
-			} else {
-				d.dispatchDial(*dial)
-			}
-			return
-		}
-		d.mu.Lock()
-		changed := key >= 0 && key < len(d.keyStates) && d.keyStates[key] != (phase == "down")
-		if changed {
-			d.keyStates[key] = phase == "down"
-		}
-		d.mu.Unlock()
-		if changed {
-			d.dispatch(key, phase)
-		}
-		return
-	}
 	if len(rep) == 0 || rep[0] != 0x01 {
 		return
 	}
@@ -506,9 +289,6 @@ func (d *deckT) infoSnapshot() deckInfoT { d.mu.Lock(); defer d.mu.Unlock(); ret
 // fillKey encodes one rendered key for this deck's generation and
 // streams it. JPEG on Gen 2; BMP packets on the Mini/original.
 func (d *deckT) fillKey(key int, img image.Image) error {
-	if d.hw.VSDN4 {
-		return writeVSDN4Key(d.transport, key, img)
-	}
 	switch d.hw.Gen {
 	case 2:
 		if !d.hw.UprightKeyJPEG {
@@ -587,9 +367,6 @@ func (d *deckT) setBrightness(pct int) error {
 	if d.transport == nil {
 		return nil
 	}
-	if d.hw.VSDN4 {
-		return writeVSDN4Brightness(d.transport, pct)
-	}
 	if d.hw.Gen == 2 {
 		buf := make([]byte, 32)
 		buf[0] = 0x03
@@ -646,11 +423,6 @@ func (d *deckT) repaint(s *models.Settings, activeKey int) (res map[string]any) 
 			return map[string]any{"ok": false, "error": err.Error()}
 		}
 	}
-	if d.hw.VSDN4 {
-		if err := writeVSDN4Command(d.transport, []byte{'C', 'R', 'T', 0, 0, 'S', 'T', 'P'}); err != nil {
-			return map[string]any{"ok": false, "error": err.Error()}
-		}
-	}
 	// v2.3.0: the Plus LCD strip rides every repaint (startup,
 	// settings saves — which cover assignment and camera changes).
 	// A strip failure is logged but does not fail the key repaint:
@@ -669,9 +441,6 @@ func (d *deckT) repaint(s *models.Settings, activeKey int) (res map[string]any) 
 func (d *deckT) fillLcd(img image.Image) error {
 	if d.transport == nil || d.hw.LcdWidth == 0 {
 		return nil
-	}
-	if d.hw.VSDN4 {
-		return fillVSDN4Strip(d.transport, img)
 	}
 	for _, pkt := range lcdStripPackets(img) {
 		if err := d.transport.Write(pkt); err != nil {

@@ -1,5 +1,7 @@
 body { font-family: Arial, sans-serif; margin: 20px; max-width: 980px; }
 fieldset { margin: 14px 0; }
+#otherDeck { margin: 14px 0; padding: 12px 16px; border: 1px solid #cbd8e6; border-radius: 8px; }
+#otherDeck summary { cursor: pointer; font-weight: 600; }
 .cell { border: 2px solid #888; padding: 4px; text-align: center; cursor: pointer; background: #f4f4f4; font-size: 12px; }
 .cell.selected { border-color: #ffd700; background: #fff8d6; }
 .cell.active { outline: 3px solid #2ea043; }
@@ -142,6 +144,20 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
 }
 .button-workspace #dialPanel select { min-width: 0; width: 100%; }
 .button-workspace #dialPanel > p { grid-column: 1 / -1; margin: 0; }
+#n4Editor { border: 1px solid #cbd8e6; border-radius: 10px; padding: 0 14px; margin: 12px var(--gutter); color: #203854; background: white; }
+#n4Editor summary { padding: 12px 0; font-weight: 700; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#n4Summary { margin-left: 10px; font-weight: 400; font-size: 13px; color: #526782; }
+#n4Editor [hidden], #n4Editor[hidden], #dialPanel.n4-mode :is(#plusDisplay,.plusGesture) { display: none !important; }
+.button-workspace #dialPanel.n4-mode:not([hidden]) { grid-template-columns: repeat(auto-fit,minmax(min(100%,280px),1fr)); }
+#n4Sections { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,205px),1fr)); gap: 10px; }
+.n4-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 8px 0 14px; }
+.n4-zone { min-width: 0; padding: 12px; background: #f3f7fb; border-radius: 8px; }
+#n4Wide .n4-zone { margin-bottom: 10px; }
+#n4Editor .n4-zone label { display: grid; gap: 4px; font-size: 13px; margin: 8px 0 0; }
+#n4Editor .n4-zone :is(input, select) { box-sizing: border-box; min-width: 0; width: 100%; font-size: 14px; margin: 0; }
+#n4Editor .n4-zone img { display: block; max-height: 75px; max-width: 100%; margin: auto; }
+#n4Editor #n4Apply { background: #26588b; color: white; }
+#n4Message { font-size: 14px; }
 .dial-label { display: inline-flex; align-items: center; gap: 0.45em; }
 .dial-icon {
   position: relative;

@@ -265,7 +265,7 @@ var sdBuiltInProfiles = []*sdProfile{
 		PlainCodes: sdN4SoftKeys, PlainDesc: "4 touch soft keys on the LCD strip",
 		KnobPush:   sdN4Push, KnobLeft: sdN4Left, KnobRight: sdN4Right,
 		TouchStrip: true, SynthStrip: true, SwipeLeft: 0x38, SwipeRight: 0x39,
-		Source: "Bitfocus Companion surface module (N4-1234) and HELP.md; USB IDs also from buz-ch/opendeck-akp05's device list. From public data, not bench-verified. The touch strip's own display is not painted (input only). A second hardware variant (Companion's N4-1245) uses the same codes with the strip controls in different physical columns.",
+		Source: "Bitfocus Companion surface module (N4-1234) and HELP.md; USB IDs also from buz-ch/opendeck-akp05's device list. Strip display supported on VSDinside N4 (5548:1004). A second hardware variant (Companion's N4-1245) uses the same codes with the strip controls in different physical columns.",
 	},
 	{
 		ID: "n4pro", Name: "Stream Dock N4 Pro",

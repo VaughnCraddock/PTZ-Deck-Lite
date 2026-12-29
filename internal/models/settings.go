@@ -287,12 +287,13 @@ func ValidStripAction(a string) bool {
 // StripGestures holds the user's assignments for Stream Deck +
 // strip touches. All four start unassigned.
 type StripGestures struct {
-	Video         bool   `json:"video,omitempty"`
-	VideoRotation int    `json:"videoRotation,omitempty"`
-	Tap           string `json:"tap"`
-	LongPress     string `json:"longPress"`
-	SwipeLeft     string `json:"swipeLeft"`
-	SwipeRight    string `json:"swipeRight"`
+	N4            N4Layout `json:"n4"`
+	Video         bool     `json:"video,omitempty"`
+	VideoRotation int      `json:"videoRotation,omitempty"`
+	Tap           string   `json:"tap"`
+	LongPress     string   `json:"longPress"`
+	SwipeLeft     string   `json:"swipeLeft"`
+	SwipeRight    string   `json:"swipeRight"`
 }
 
 func StripDefaults() StripGestures {
@@ -305,6 +306,9 @@ func StripDefaults() StripGestures {
 // a whole-strip action (a single-segment tap can't carry it).
 func MigrateStripGestures(g StripGestures) StripGestures {
 	d := StripDefaults()
+	if g.N4.Valid() {
+		d.N4 = g.N4
+	}
 	d.Video = g.Video || g.Tap == StripVideo || g.LongPress == StripVideo || g.SwipeLeft == StripVideo || g.SwipeRight == StripVideo
 	d.VideoRotation = g.VideoRotation
 	if ValidStripAction(g.Tap) && g.Tap != StripFineAll {
