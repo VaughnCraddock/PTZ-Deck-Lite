@@ -17,6 +17,7 @@ import (
 )
 
 const videoStripTarget = -1
+const n4VideoTarget = -2
 
 // Keep one camera reader for all always-on key displays.
 func runVideoKeys(ctx context.Context) {
@@ -24,9 +25,10 @@ func runVideoKeys(ctx context.Context) {
 		deck.mu.Lock()
 		hw := deck.hw
 		deck.mu.Unlock()
+		hasN4 := streamDock.hasStripDisplay()
 		stateMu.Lock()
 		cam := settings.Camera
-		hasKeys := len(videoTargets(settings, hw.KeyCount, hw.LcdWidth > 0)) > 0
+		hasKeys := len(videoTargets(settings, hw.KeyCount, hw.LcdWidth > 0)) > 0 || (hasN4 && settings.Strip.N4Display().HasVideo())
 		stateMu.Unlock()
 		delay := 200 * time.Millisecond
 		if hasKeys && (cam.USBPreview || previewKind(cam.PreviewURL) == "http") {
@@ -87,10 +89,14 @@ func streamDeckCamera(ctx context.Context, cam models.Camera, hw models.HwModel)
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		hasDockStrip := streamDock.hasStripDisplay()
 		stateMu.Lock()
 		var targets []videoTarget
 		if settings.Camera == cam {
 			targets = videoTargets(settings, hw.KeyCount, hw.LcdWidth > 0)
+			if hasDockStrip && settings.Strip.N4Display().HasVideo() {
+				targets = append(targets, videoTarget{n4VideoTarget, 0})
+			}
 		}
 		stateMu.Unlock()
 		if len(targets) == 0 {
@@ -108,6 +114,12 @@ func streamDeckCamera(ctx context.Context, cam models.Camera, hw models.HwModel)
 			return err
 		}
 		for _, target := range targets {
+			if target.key == n4VideoTarget {
+				if err := streamDock.displayStrip(img, false); err != nil {
+					return err
+				}
+				continue
+			}
 			rotation := target.rotation
 			w, h := hw.IconSize, hw.IconSize
 			if target.key == videoStripTarget {
@@ -134,9 +146,13 @@ func streamDeckCamera(ctx context.Context, cam models.Camera, hw models.HwModel)
 			}
 			stateMu.Unlock()
 			deck.mu.Lock()
-			if deck.transport == nil || deck.hw != hw {
+			if deck.hw != hw {
 				deck.mu.Unlock()
 				return nil
+			}
+			if deck.transport == nil || (target.key == videoStripTarget && hw.LcdWidth == 0) {
+				deck.mu.Unlock()
+				continue
 			}
 			if assigned {
 				if target.key == videoStripTarget {

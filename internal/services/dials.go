@@ -49,12 +49,13 @@ const (
 )
 
 type dialEvent struct {
-	Kind    dialEventKind
-	Dial    int  // encoder index 0..3 (rotate/press only)
-	Delta   int  // signed detents (rotate only)
-	Pressed bool // new press state (press only)
-	X, Y    int  // LCD position (LCD events)
-	X2, Y2  int  // LCD swipe end position
+	TapAction string // optional per-section N4 override
+	Kind      dialEventKind
+	Dial      int  // encoder index 0..3 (rotate/press only)
+	Delta     int  // signed detents (rotate only)
+	Pressed   bool // new press state (press only)
+	X, Y      int  // LCD position (LCD events)
+	X2, Y2    int  // LCD swipe end position
 }
 
 // parseDialReport decodes one raw HID report into dial/LCD events.
@@ -417,6 +418,9 @@ func (e *dialEngine) handleGesture(ev dialEvent) {
 	switch ev.Kind {
 	case dialEvLCDShort, dialEvLCDLong:
 		action := gestures.Tap
+		if ev.TapAction != "" {
+			action = ev.TapAction
+		}
 		kindName := "tap"
 		if ev.Kind == dialEvLCDLong {
 			action = gestures.LongPress

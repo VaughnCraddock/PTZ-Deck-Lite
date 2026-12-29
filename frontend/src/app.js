@@ -452,8 +452,143 @@ function collectSerialDevice() {
 let dialSave = Promise.resolve();
 
 function updateDialPanel() {
-  $('dialPanel').hidden = $('deckModel').value !== 'plus';
+  $('dialPanel').hidden = !['plus', 'vsd-n4'].includes(settings.deckModel);
+  const n4 = settings.deckModel === 'vsd-n4';
+  $('dialPanel').classList.toggle('n4-mode', n4);
+  $('n4Editor').hidden = !n4;
 }
+
+const n4Kinds = {
+  labels: 'Dial labels', camera: 'Live camera', text: 'Custom text', image: 'Custom image',
+  clock: 'Clock', zoom: 'Zoom speed', status: 'Camera test status', program: 'ATEM program',
+  preview: 'ATEM preview', blank: 'Blank'
+};
+let n4Draft, n4Dirty = false, n4Uploads = 0;
+
+function refreshN4Controls() {
+  const full = n4Draft.mode === 'full';
+  $('n4Wide').hidden = !full;
+  const panels = full ? [n4Draft.full] : n4Draft.sections;
+  $('n4RotationLabel').hidden = !panels.some(p => p.kind === 'camera');
+  const same = panels.every(p => p.kind === panels[0].kind);
+  $('n4Summary').textContent = (full ? 'Full width' : 'Four sections') + ' · ' +
+    (same ? n4Kinds[panels[0].kind] : panels.map(p => n4Kinds[p.kind]).join(' · ')) + (n4Dirty ? ' • Unsaved' : '');
+  document.querySelectorAll('#n4Sections .n4-content').forEach(el => { el.hidden = full; });
+}
+
+function n4Changed() {
+  n4Dirty = true;
+  $('n4Message').textContent = 'Unsaved changes';
+  refreshN4Controls();
+}
+
+function buildN4Zone(panel, index) {
+  const wide = index === -1;
+  const zone = document.createElement('div');
+  zone.className = 'n4-zone';
+  zone.innerHTML = '<strong></strong><div class="n4-content"><label>Display<select></select></label>' +
+    '<label>Text<input type="text" maxlength="32" placeholder="Enter a label"></label>' +
+    '<label>Image<input type="file" accept="image/png,image/jpeg,image/webp"><img alt="Selected artwork" hidden></label></div>';
+  zone.querySelector('strong').textContent = wide ? 'Full width' : 'Section ' + (index+1);
+  const kind = zone.querySelector('select');
+  for (const [value,label] of Object.entries(n4Kinds)) kind.add(new Option(label,value));
+  kind.value = panel.kind;
+  const text = zone.querySelector('input[type=text]');
+  text.value = panel.text || '';
+  text.oninput = () => { panel.text = text.value; n4Changed(); };
+  const file = zone.querySelector('input[type=file]');
+  const preview = zone.querySelector('img');
+  function sync() {
+    text.parentElement.hidden = panel.kind !== 'text';
+    file.parentElement.hidden = panel.kind !== 'image';
+    preview.hidden = !panel.image;
+    if (panel.image) preview.src = 'data:image/jpeg;base64,' + panel.image;
+  }
+  kind.onchange = () => { panel.kind = kind.value; sync(); n4Changed(); };
+  file.onchange = async () => {
+    const source = file.files[0];
+    if (!source) return;
+    n4Uploads++;
+    $('n4Apply').disabled = true;
+    try {
+      const bitmap = await createImageBitmap(source);
+      const canvas = document.createElement('canvas');
+      canvas.width = wide ? 704 : 176;
+      canvas.height = 112;
+      const scale = Math.min(canvas.width/bitmap.width, canvas.height/bitmap.height);
+      const w = bitmap.width*scale, h = bitmap.height*scale;
+      canvas.getContext('2d').drawImage(bitmap,(canvas.width-w)/2,(canvas.height-h)/2,w,h);
+      bitmap.close();
+      panel.image = canvas.toDataURL('image/jpeg',0.92).split(',')[1];
+      sync();
+      n4Changed();
+    } catch {
+      $('n4Message').textContent = 'Choose a readable PNG, JPEG or WebP image.';
+    } finally {
+      $('n4Apply').disabled = --n4Uploads > 0;
+    }
+  };
+  if (!wide) {
+    const label = document.createElement('label');
+    label.textContent = 'On tap';
+    const tap = document.createElement('select');
+    tap.add(new Option('Use button ' + (11+index), 'key'));
+    tap.add(new Option('Do nothing','unused'));
+    tap.add(new Option('Press dial ' + (1+index),'press-dial'));
+    tap.add(new Option('Stop all movement','stop-all'));
+    tap.value = panel.tap || 'key';
+    tap.onchange = () => { panel.tap = tap.value; n4Changed(); };
+    label.append(tap);
+    zone.append(label);
+  }
+  sync();
+  return zone;
+}
+
+function loadN4Layout() {
+  const strip = settings.strip || {};
+  n4Draft = strip.n4?.mode ? structuredClone(strip.n4) : {
+    mode: strip.video ? 'full' : 'sections', rotation: strip.videoRotation || 0,
+    full: {kind:'camera'}, sections: Array.from({length:4}, () => ({kind:'labels'}))
+  };
+  $('n4Mode').value = n4Draft.mode;
+  $('n4Rotation').value = String(n4Draft.rotation);
+  $('n4Wide').replaceChildren(buildN4Zone(n4Draft.full,-1));
+  $('n4Sections').replaceChildren(...n4Draft.sections.map(buildN4Zone));
+  n4Dirty = false;
+  $('n4Message').textContent = '';
+  refreshN4Controls();
+}
+$('n4Mode').onchange = e => { n4Draft.mode = e.target.value; n4Changed(); };
+$('n4Rotation').onchange = e => { n4Draft.rotation = Number(e.target.value); n4Changed(); };
+$('n4Revert').onclick = loadN4Layout;
+$('n4Apply').onclick = () => {
+  const layout = structuredClone(n4Draft);
+  const msg = $('n4Message');
+  for (const p of [...layout.sections, layout.full]) {
+    if (p.kind === 'image' && !p.image) {
+      msg.textContent = p === layout.full ? 'Choose an image in Full width mode.' :
+        'Choose an image for section ' + (layout.sections.indexOf(p)+1) + ' in Four sections mode.';
+      return;
+    }
+  }
+  $('n4Editor').inert = true;
+  msg.textContent = 'Applying…';
+  dialSave = dialSave.then(async () => {
+    try {
+      const result = await api('/api/dials/n4', { layout });
+      if (!result.ok) throw new Error(result.error || 'Save failed');
+      settings.strip.n4 = layout;
+      n4Dirty = false;
+      refreshN4Controls();
+      msg.textContent = result.warning || 'Layout saved.';
+    } catch (e) {
+      msg.textContent = 'Could not save layout. ' + e.message;
+    } finally {
+      $('n4Editor').inert = false;
+    }
+  });
+};
 
 function applyDialsToForm() {
   updateDialPanel();
@@ -466,6 +601,7 @@ function applyDialsToForm() {
     if (![...sel.options].some(o => o.value === sel.value)) sel.value = 'unused';
   }
   applyStripToForm();
+  if (!n4Dirty) loadN4Layout();
   for (const select of $('dialPanel').querySelectorAll('select')) select.dataset.saved = select.value;
   $('dialSaveState').textContent = '';
 }
@@ -595,10 +731,11 @@ async function loadEditorSettings() {
   const data = await api('/api/editor-settings');
   if (!data || !data.settings) return false;
   settings = data.settings;
+  if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
   editorSettingsLoaded = true;
   // v2.4.0: show where the settings file lives (Backup box).
   if (data.settingsPath) { const el = $('settingsPathText'); if (el) el.textContent = data.settingsPath; }
-  const sel = $('deckModel'); if (sel) sel.value = settings.deckModel;
+  if ($('deckModel').value !== 'other') $('deckModel').value = settings.deckModel;
   // v2.4.0: the start-on-login checkbox is initialised from this
   // editor-settings load (absent field = off).
   const sol = $('startOnLogin');
@@ -633,7 +770,7 @@ async function saveAll() {
   }
   settings.camera = collectCamera();
   settings.switcher = collectSwitcher();
-  settings.deckModel = $('deckModel').value;
+  // Other opens the declaration form. Only selectLayout changes the saved grid.
   settings.brightness = parseInt($('brightness').value, 10);
   settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
   // Dial and strip selections are persisted individually, including edits
@@ -774,20 +911,33 @@ function renderScanResults(results) {
   div.appendChild(table);
 }
 
+function activeDeck(state) {
+  if (state.deck?.connected || !state.streamDock?.connected) return state.deck || {};
+  const sd = state.streamDock;
+  return { ...sd, keyCount: sd.lcdKeys, modelId: 'dock-' + sd.profileId };
+}
+
+function selectLayout(id) {
+  if (!models[id]) return;
+  settings.deckModel = id;
+  if ($('deckModel').value !== 'other') $('deckModel').value = id;
+  const previousKey = selected;
+  selected = Math.min(selected, models[id].keyCount - 1);
+  updateDialPanel();
+  renderGrid();
+  if (editKind === 'deck' && previousKey !== selected) renderEditor();
+  renderLiveGrids();
+}
+
 async function refreshStatus() {
-  const previousDeck = status.deck;
+  const previousDeck = activeDeck(status);
   status = await api('/api/status');
-  if (status.deck.connected && models[status.deckModel] &&
-      (!previousDeck?.connected || previousDeck.modelId !== status.deck.modelId)) {
-    settings.deckModel = status.deckModel;
-    $('deckModel').value = status.deckModel;
-    selected = Math.min(selected, models[status.deckModel].keyCount - 1);
-    updateDialPanel();
-    renderGrid();
-    renderEditor();
-    renderLiveGrids();
+  const d = activeDeck(status);
+  if (d.connected && (!previousDeck.connected || previousDeck.modelId !== d.modelId || previousDeck.serial !== d.serial)) {
+    if (d.profileId === 'n4') selectLayout('vsd-n4');
+    else if (status.deck.connected) selectLayout(status.deckModel);
   }
-  const deckTxt = status.deck.connected ? `Stream Deck connected: ${status.deck.model || 'device'} (${status.deck.keyCount || '?'} keys)` : 'No Stream Deck found — running in SIMULATION mode (buttons on this page still fire the camera via Test).';
+  const deckTxt = d.connected ? `Connected: ${d.model} (${d.keyCount} keys)` : 'No deck detected — web controls still work.';
   $('status').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''} ${status.message || ''}`;
   if (status.cameraType === ($('camType') ? $('camType').value : '')) renderCamPanel();
   updateNumPadState();
@@ -799,12 +949,20 @@ async function init() {
   const data = await api('/api/bootstrap');
   settings = data.settings; models = data.models; status = data.status;
   editorSettingsLoaded = false; // bootstrap is the redacted copy
-  if (data.version) $('appVersion').textContent = 'v' + data.version;
+  if (data.version) {
+    const versionLabel = 'v' + data.version;
+    const settingsVersion = $('appVersion');
+    const dashboardVersion = $('dashVersion');
+    if (settingsVersion) settingsVersion.textContent = versionLabel;
+    if (dashboardVersion) dashboardVersion.textContent = versionLabel;
+  }
   cameraTypes = data.cameraTypes || {}; capabilities = data.capabilities || {};
   const ct = $('camType');
   ct.innerHTML = Object.entries(cameraTypes).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
   const sel = $('deckModel');
   sel.innerHTML = Object.values(models).map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+  sel.add(new Option('Other', 'other'));
+  if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
   sel.value = settings.deckModel;
   applyDialsToForm();
   applyCameraToForm();
@@ -840,7 +998,14 @@ async function init() {
   setInterval(refreshStatus, 5000);
 }
 
-$('deckModel').onchange = () => { settings.deckModel = $('deckModel').value; updateDialPanel(); renderGrid(); };
+$('deckModel').onchange = ({ target }) => {
+  const other = target.value === 'other';
+  const panel = $('otherDeck');
+  panel.hidden = !other;
+  panel.open = other;
+  if (other) renderStreamDockPanel();
+  else selectLayout(target.value);
+};
 $('brightness').oninput = () => { $('brightnessVal').textContent = $('brightness').value + '%'; };
 $('bActionType').onchange = updateActionRows;
 $('bSerialDown').onchange = () => updateSerialCustom('Down');
@@ -1194,9 +1359,9 @@ function renderDash() {
   if (!$('dashVersion')) return;
   $('dashVersion').textContent = status.version ? 'v' + status.version : '';
   const fv = $('footVersion'); if (fv) fv.textContent = status.version ? 'Version ' + status.version : '';
-  const d = status.deck || {};
-  document.dispatchEvent(new CustomEvent('ptz-status', { detail: status }));
-  const deckTxt = d.connected ? `Stream Deck connected: ${d.model || 'device'} (${d.keyCount || '?'} keys)` : 'No Stream Deck found — web controls still work.';
+  const d = activeDeck(status);
+  document.dispatchEvent(new CustomEvent('ptz-status', { detail: { ...status, deck: d } }));
+  const deckTxt = d.connected ? `Connected: ${d.model} (${d.keyCount} keys)` : 'No deck detected — web controls still work.';
   $('dashStatus').textContent = `${deckTxt} • Camera: ${(status.cameraStatus && status.cameraStatus.message) || ''}`;
   const localHost = /^(localhost\.?|.*\.localhost\.?|127\..*|0\.0\.0\.0|\[::1\]|\[::\])$/i.test(location.hostname);
   const hosted = document.body.hasAttribute('data-web-ui') && !localHost;
@@ -1526,7 +1691,7 @@ function renderStreamDockPanel() {
     if (sd.universal) txt += ' (your Universal declaration)';
     else if (sd.verified) txt += ' (built-in profile, bench-verified)';
     else if (sd.profileId) txt += ' (built-in profile from public data, not bench-verified)';
-    if (sd.touchStrip) txt += ' - touch strip: input routed, strip display not painted';
+    if (sd.touchStrip) txt += sd.stripDisplay ? ' - touch strip display enabled' : ' - touch strip input only';
     if (sd.needsModeSwitch) txt += ' - note: this model boots into a built-in layer and needs a mode-switch command Lite does not send yet';
     conn.textContent = txt;
   } else {

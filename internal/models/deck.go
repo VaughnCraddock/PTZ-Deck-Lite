@@ -1,5 +1,5 @@
 // models.go — two model tables.
-//  1. EditorModels: the grids the web editor shows (same 5 as the Node app).
+//  1. EditorModels: the grids the web editor shows.
 //  2. HwModels: real USB hardware, keyed by USB product ID, transcribed
 //     from the @elgato-stream-deck/core library the Node edition ships —
 //     so the Go edition speaks to exactly the decks the Node one supports,
@@ -7,7 +7,7 @@
 //     same input-report layout (where the key states live in each packet).
 package models
 
-// Editor models — identical to the Node edition's models.js.
+// Editor layouts are independent of the USB driver that owns the device.
 type EditorModel struct {
 	ID       string `json:"id"`
 	Name     string `json:"name"`
@@ -18,6 +18,7 @@ type EditorModel struct {
 }
 
 var EditorModels = map[string]EditorModel{
+	"vsd-n4":   {ID: "vsd-n4", Name: "VSDinside N4 (10 keys, 4 knobs)", Columns: 5, Rows: 2, KeyCount: 10, IconSize: 112},
 	"mini":     {ID: "mini", Name: "Stream Deck Mini (6 keys)", Columns: 3, Rows: 2, KeyCount: 6, IconSize: 80},
 	"original": {ID: "original", Name: "Stream Deck Original / MK.2 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 72},
 	"xl":       {ID: "xl", Name: "Stream Deck XL (32 keys)", Columns: 8, Rows: 4, KeyCount: 32, IconSize: 96},

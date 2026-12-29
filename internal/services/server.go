@@ -241,14 +241,15 @@ func switcherStatusObj() map[string]any {
 func statusObj() map[string]any {
 	ready, msg := driverStatus(settings.Camera)
 	d := deck.infoSnapshot()
+	sd := streamDock.infoSnapshot()
 	msgTop := "Simulation mode: no deck detected (editor + camera test still work). Waiting for a Stream Deck to connect."
-	if d.Connected {
+	if d.Connected || sd.Connected {
 		msgTop = "Deck live."
 	}
 	return map[string]any{
-		"deckModel":          settings.DeckModel,
-		"deck":               d,
-		"streamDock":         streamDock.infoSnapshot(),
+		"deckModel":  settings.DeckModel,
+		"deck":       d,
+		"streamDock": sd,
 		// v3.9.0: the built-in stream-dock model table, for the
 		// editor's read-only profile list.
 		"streamDockProfiles": sdProfilesJSON(),
@@ -298,6 +299,7 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 	stateMu.Unlock()
 	if source == "web" || source == "editor test" {
 		deck.uiHold(s, keyIndex, source, phase)
+		streamDock.uiHold(keyIndex, source, phase)
 	}
 	atype := "none"
 	if b.Action != nil && b.Action.Type != "" {
@@ -459,7 +461,8 @@ func setDialAssignment(next *models.Settings, control, action string) bool {
 
 func (controller) DialAssignment(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Action string `json:"action"`
+		Action string          `json:"action"`
+		Layout models.N4Layout `json:"layout"`
 	}
 	if err := json.Unmarshal(api.ReadBody(r), &body); err != nil {
 		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Invalid dial assignment"})
@@ -469,7 +472,15 @@ func (controller) DialAssignment(w http.ResponseWriter, r *http.Request) {
 	defer dialEngineProd.assignmentMu.Unlock()
 	stateMu.Lock()
 	next := *settings
-	if !setDialAssignment(&next, r.PathValue("control"), body.Action) {
+	control := r.PathValue("control")
+	if control == "n4" {
+		if body.Layout.Mode == "" || !body.Layout.Valid() {
+			stateMu.Unlock()
+			api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Check the display and image for each section."})
+			return
+		}
+		next.Strip.N4 = body.Layout
+	} else if !setDialAssignment(&next, control, body.Action) {
 		stateMu.Unlock()
 		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Unsupported dial or strip assignment"})
 		return
@@ -481,8 +492,17 @@ func (controller) DialAssignment(w http.ResponseWriter, r *http.Request) {
 	}
 	settings = &next
 	stateMu.Unlock()
+	if control == "n4" {
+		result := map[string]any{"ok": true}
+		if err := streamDock.displayStrip(nil, true); err != nil {
+			result["warning"] = "Layout saved, but the N4 did not accept the update. Try Repaint deck now."
+			logf("[streamdock] Strip repaint failed: %v", err)
+		}
+		api.WriteJSON(w, 200, result)
+		return
+	}
 	dialEngineProd.StopAll("dial assignment changed")
-	deck.repaintStrip()
+	repaintDialStrips()
 	api.WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -1003,6 +1023,7 @@ func (controller) KeyHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 	webKeyBeat(key, time.Now())
 	deck.uiHold(nil, key, "web", "heartbeat")
+	streamDock.uiHold(key, "web", "heartbeat")
 	api.WriteJSON(w, 200, map[string]any{"ok": true})
 }
 

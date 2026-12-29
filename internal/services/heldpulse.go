@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const heldFrameInterval = 120 * time.Millisecond
+
 // The indicator sits inside the tally border, clear of the label.
 func paintHeldPulse(img *image.NRGBA, now time.Time) {
 	size := img.Bounds().Dx()
@@ -35,7 +37,13 @@ func (d *deckT) displayHeld(key int, now time.Time) bool {
 	if key >= 0 && key < len(d.keyStates) && d.keyStates[key] {
 		return true
 	}
-	for _, until := range d.uiHolds[key] {
+	return d.uiHolds.active(key, now)
+}
+
+type uiHoldTimes map[int]map[string]time.Time
+
+func (holds uiHoldTimes) active(key int, now time.Time) bool {
+	for _, until := range holds[key] {
 		if now.Before(until) {
 			return true
 		}
@@ -91,28 +99,33 @@ func (d *deckT) uiHold(s *models.Settings, key int, source, phase string) {
 		return
 	}
 	now := time.Now()
+	if d.uiHolds == nil {
+		d.uiHolds = make(uiHoldTimes)
+	}
+	d.uiHolds.update(key, source, phase, now)
+	if phase != "heartbeat" {
+		d.drawHold(s, key, now)
+	}
+}
+
+func (holds uiHoldTimes) update(key int, source, phase string, now time.Time) {
 	switch phase {
 	case "down":
-		if d.uiHolds == nil {
-			d.uiHolds = make(map[int]map[string]time.Time)
+		if holds[key] == nil {
+			holds[key] = make(map[string]time.Time)
 		}
-		if d.uiHolds[key] == nil {
-			d.uiHolds[key] = make(map[string]time.Time)
-		}
-		d.uiHolds[key][source] = now.Add(watchdogTimeout)
+		holds[key][source] = now.Add(watchdogTimeout)
 	case "heartbeat":
-		if _, ok := d.uiHolds[key][source]; ok {
-			d.uiHolds[key][source] = now.Add(watchdogTimeout)
+		if _, ok := holds[key][source]; ok {
+			holds[key][source] = now.Add(watchdogTimeout)
 		}
-		return
 	case "up":
-		delete(d.uiHolds[key], source)
+		delete(holds[key], source)
 	}
-	d.drawHold(s, key, now)
 }
 
 func (d *deckT) animateHeldKeys(ctx context.Context) {
-	ticker := time.NewTicker(120 * time.Millisecond)
+	ticker := time.NewTicker(heldFrameInterval)
 	defer ticker.Stop()
 	for {
 		select {

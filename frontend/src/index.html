@@ -227,8 +227,9 @@
 <fieldset>
   <legend>Stream Deck</legend>
   <label>Model
-    <select id="deckModel"></select>
+    <select id="deckModel" aria-describedby="deckModelHint" aria-controls="otherDeck"></select>
   </label>
+  <span class="note" id="deckModelHint">Choose Other to set up an unlisted VSDinside or Mirabox dock.</span>
   <label>Brightness <input id="brightness" type="range" min="0" max="100" step="5"> <span id="brightnessVal"></span></label>
   <label>Startup preset
     <select id="startupPreset"></select>
@@ -236,14 +237,12 @@
   <span class="note">When the app starts, it immediately sends the camera to this preset.</span>
   <button id="repaint">Repaint deck now</button>
   <button id="saveTop">Save all settings</button>
-<fieldset>
-  <legend>VSDinside / Mirabox stream docks</legend>
+<details id="otherDeck" hidden>
+  <summary>VSDinside / Mirabox stream docks</summary>
   <p id="sdockConnected" class="note">No VSDinside / Mirabox deck connected.</p>
   <p id="sdockUnknown" class="note"></p>
-  <p class="note">Lite knows the models in the built-in list below. Any other deck in this
-  family can be declared here: Lite saves the layout per device and drives it with the
-  family protocol. A declaration never assigns anything - the deck's keys and knobs start
-  unassigned, like every other control, until you assign them above.</p>
+  <p class="note">Check the built-in models below first. If your dock is missing, enter its USB IDs and layout.
+  Saving the layout leaves key and knob assignments unchanged.</p>
   <label>Vendor ID (hex) <input id="udVid" size="6" placeholder="5548"></label>
   <label>Product ID (hex) <input id="udPid" size="6" placeholder="1001"></label>
   <label>Serial (optional) <input id="udSerial" size="14"></label>
@@ -258,7 +257,7 @@
   <p><button type="button" id="udSave">Save declaration</button> <span id="udStatus" role="status"></span></p>
   <div id="udList"></div>
   <details><summary>Built-in models</summary><div id="sdockProfiles"></div></details>
-</fieldset>
+</details>
 
   <p class="note">The grid below matches the selected model. If a real deck is plugged in, the server uses its actual size.
   <b>Close the official Elgato Stream Deck software</b> — both programs can't own the deck at the same time.</p>
@@ -426,8 +425,22 @@
   </p>
 </fieldset>
 
+<details id="n4Editor" hidden>
+  <summary>Touch Bar Layout <span id="n4Summary"></span></summary>
+  <div class="n4-toolbar">
+    <label>Layout <select id="n4Mode"><option value="sections">Four sections</option><option value="full">Full width</option></select></label>
+    <label id="n4RotationLabel">Camera rotation <select id="n4Rotation"><option value="0">Original</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">90° counterclockwise</option></select></label>
+  </div>
+  <div id="n4Wide"></div>
+  <div id="n4Sections"></div>
+  <div class="n4-toolbar">
+    <button type="button" id="n4Apply">Apply layout</button>
+    <button type="button" id="n4Revert">Revert edits</button>
+    <span role="status" id="n4Message"></span>
+  </div>
+</details>
 <fieldset id="dialPanel" hidden>
-  <legend>Stream Deck + dials (optional)</legend>
+  <legend>Dial controls (optional)</legend>
   <section class="dial-group" aria-labelledby="dialAssignmentsTitle">
   <h3 id="dialAssignmentsTitle">Dial assignments</h3>
   <label><span class="dial-label"><span class="dial-icon" aria-hidden="true"></span>Dial 1</span>
@@ -467,7 +480,7 @@
     </select>
   </label>
   </section>
-  <section class="dial-group" aria-labelledby="stripDisplayTitle">
+  <section id="plusDisplay" class="dial-group" aria-labelledby="stripDisplayTitle">
   <h3 id="stripDisplayTitle">Touch strip display</h3>
   <label>Touch strip display
     <select id="stripDisplay" name="display"><option value="labels">Dial labels</option><option value="camera">Live camera feed</option></select>
@@ -478,14 +491,14 @@
   </section>
   <section class="dial-group" aria-labelledby="stripGesturesTitle">
   <h3 id="stripGesturesTitle">Touch strip gestures</h3>
-  <label>Strip tap
+  <label class="plusGesture">Strip tap
     <select id="stripTap" name="tap">
       <option value="unused">Not set — tap does nothing</option>
       <option value="press-dial">Act like pressing the dial under the tap</option>
       <option value="stop-all">Stop everything (camera + stand)</option>
     </select>
   </label>
-  <label>Strip long press
+  <label class="plusGesture">Strip long press
     <select id="stripLongPress" name="longPress">
       <option value="unused">Not set — long press does nothing</option>
       <option value="press-dial">Act like pressing the dial under the press</option>
@@ -512,9 +525,7 @@
   Turning a dial moves the camera (or raises/lowers the podium
   stand) for as long as you keep turning, faster when you turn faster; the camera stops by itself a moment
   after you stop turning. Pressing a dial stops it at once and switches that dial between normal and
-  <b>fine</b> (slow, precise) movement. The strip above the dials is also a touch screen: taps, long
-  presses and swipes on it do whatever you choose for them above — and nothing at all until you choose.
-  The strip shows each dial's job — or “Not set” — above it.</p>
+  <b>fine</b> (slow, precise) movement.</p>
 </fieldset>
 </section>
 

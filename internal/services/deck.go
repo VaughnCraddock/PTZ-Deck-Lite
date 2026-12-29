@@ -43,6 +43,7 @@ type hidDeviceInfo struct {
 	// could not report one — callers treat 0 as "unknown", not
 	// as "not the vendor page".
 	UsagePage uint16
+	Usage     uint16
 }
 
 type hidTransport interface {
@@ -75,7 +76,7 @@ type deckInfoT struct {
 type deckT struct {
 	openWarnings map[string]bool      // failed HID paths, cleared after recovery or removal
 	videoBase    map[int]*image.NRGBA // clean frame to restore on release, even if capture stalls
-	uiHolds      map[int]map[string]time.Time
+	uiHolds      uiHoldTimes
 	pulsePainted map[int]bool
 	videoFrames  map[int]bool // targets displaying a camera frame, protected by mu
 	mu           sync.Mutex

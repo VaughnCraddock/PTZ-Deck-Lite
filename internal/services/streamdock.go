@@ -57,6 +57,32 @@ const streamDockKeepAlive = 8 * time.Second
 // page the family's protocol collection lives on.
 const streamDockVendorUsagePage = 0xFFA0
 
+func (dev hidDeviceInfo) isVSDN4() bool {
+	return dev.VendorID == 0x5548 && dev.ProductID == 0x1004
+}
+
+// Windows counts the zero report ID separately from the N4's CRT payload.
+// Frame every write here, including raw JPEG chunks and keepalives.
+type n4HID struct {
+	hidTransport
+	readSized func(int, func([]byte))
+}
+
+func (t *n4HID) Write(payload []byte) error {
+	report := make([]byte, len(payload)+1)
+	copy(report[1:], payload)
+	return t.hidTransport.Write(report)
+}
+
+func (t *n4HID) ReadLoop(handle func([]byte)) {
+	t.readSized(513, func(rep []byte) {
+		if len(rep) > 0 && rep[0] == 0 {
+			rep = rep[1:]
+		}
+		handle(rep)
+	})
+}
+
 type streamDockInfoT struct {
 	Connected        bool   `json:"connected"`
 	Model            string `json:"model"`
@@ -65,8 +91,10 @@ type streamDockInfoT struct {
 	Verified         bool   `json:"verified,omitempty"`
 	Universal        bool   `json:"universal,omitempty"`
 	TouchStrip       bool   `json:"touchStrip,omitempty"`
+	StripDisplay     bool   `json:"stripDisplay,omitempty"`
 	NeedsModeSwitch  bool   `json:"needsModeSwitch,omitempty"`
 	LCDKeys          int    `json:"lcdKeys,omitempty"`
+	IconSize         int    `json:"iconSize,omitempty"`
 	LastRepaint      string `json:"lastRepaint"`
 	LastRepaintError string `json:"lastRepaintError,omitempty"`
 	LastRepaintAt    string `json:"lastRepaintAt,omitempty"`
@@ -92,6 +120,9 @@ type streamDockT struct {
 	layout       *sdLayout // resolved profile of the connected deck (nil = the N3 default)
 	unknown      []sdUnknownDeckT
 	keyDown      map[byte]bool // press-type codes currently held (keys + knob pushes)
+	uiHolds      uiHoldTimes
+	feedback     []sdKeyFeedback
+	wake         chan struct{}
 	openWarnings map[string]bool
 	stopKA       chan struct{}
 	onKey        func(key int, phase string)
@@ -138,15 +169,27 @@ func (d *streamDockT) connected() bool { return d.infoSnapshot().Connected }
 // the Stream Deck discovery loop in app.go) and repaints on each
 // fresh connect. It runs until ctx is cancelled.
 func (d *streamDockT) monitor(ctx context.Context) {
+	d.mu.Lock()
+	d.wake = make(chan struct{}, 1)
+	d.mu.Unlock()
 	d.tryConnect()
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	frames := time.NewTicker(heldFrameInterval)
+	defer frames.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
 			d.tryConnect()
+			if d.hasStripDisplay() {
+				d.refreshN4(false)
+			}
+		case <-frames.C:
+			d.animateKeys()
+		case <-d.wake:
+			d.animateKeys()
 		}
 	}
 }
@@ -155,8 +198,16 @@ func (d *streamDockT) tryConnect() {
 	if !d.connect() {
 		return
 	}
+	info := d.infoSnapshot()
 	stateMu.Lock()
 	s := settings
+	// Keep the Elgato layout when both families are connected.
+	if s != nil && info.Connected && info.ProfileID == "n4" && !deck.infoSnapshot().Connected && s.DeckModel != "vsd-n4" {
+		s.DeckModel = "vsd-n4"
+		if err := store.Save(s); err != nil {
+			logf("[streamdock] Could not save N4 editor layout: %v", err)
+		}
+	}
 	stateMu.Unlock()
 	if s != nil {
 		d.repaint(s, -1)
@@ -205,6 +256,10 @@ func (d *streamDockT) connect() bool {
 			continue
 		}
 		if dev.UsagePage != 0 && dev.UsagePage != streamDockVendorUsagePage {
+			continue
+		}
+		// The VSD N4 also exposes a keyboard. Only open its vendor collection.
+		if dev.isVSDN4() && (dev.UsagePage != streamDockVendorUsagePage || dev.Usage != 1) {
 			continue
 		}
 		if layout := sdResolveLayout(s, dev.VendorID, dev.ProductID, dev.Serial); layout != nil {
@@ -258,6 +313,9 @@ func (d *streamDockT) connect() bool {
 			}
 			continue
 		}
+		if sized, ok := tr.(interface{ ReadLoopSize(int, func([]byte)) }); ok && dev.isVSDN4() {
+			tr = &n4HID{hidTransport: tr, readSized: sized.ReadLoopSize}
+		}
 		d.mu.Lock()
 		delete(d.openWarnings, dev.Path)
 		d.transport = tr
@@ -266,9 +324,12 @@ func (d *streamDockT) connect() bool {
 			Connected: true, Model: layout.Name, Serial: dev.Serial,
 			ProfileID: layout.ProfileID, Verified: layout.Verified,
 			Universal: layout.Universal, TouchStrip: layout.TouchStrip,
-			NeedsModeSwitch: layout.NeedsModeSwitch, LCDKeys: layout.LCDCount,
+			StripDisplay:    dev.isVSDN4(),
+			NeedsModeSwitch: layout.NeedsModeSwitch, LCDKeys: layout.LCDCount, IconSize: layout.KeySize,
 		}
 		d.keyDown = map[byte]bool{}
+		d.uiHolds = make(uiHoldTimes)
+		d.feedback = make([]sdKeyFeedback, layout.LCDCount)
 		d.stopKA = make(chan struct{})
 		stopKA := d.stopKA
 		d.mu.Unlock()
@@ -286,7 +347,14 @@ func (d *streamDockT) connect() bool {
 		// The verified init recipe, at the profile's report
 		// size; the key images follow in the repaint
 		// tryConnect triggers right after connect.
-		if err := d.writePackets(sdInitPacketsSized(layout.outSize())); err != nil {
+		initPackets := sdInitPacketsSized(layout.outSize())
+		if dev.isVSDN4() {
+			// Wake the N4 and commit the cleared display before painting keys.
+			dis, _ := sdPacket("DIS")
+			stp, _ := sdPacket("STP")
+			initPackets = [][]byte{dis, sdBrightnessPacket(0), sdBrightnessPacket(100), sdClearPacket(0xff), stp}
+		}
+		if err := d.writePackets(initPackets); err != nil {
 			logf("[streamdock] Init recipe failed: %v", err)
 			d.mu.Lock()
 			d.transport = nil
@@ -299,8 +367,8 @@ func (d *streamDockT) connect() bool {
 		}
 		go d.keepAliveLoop(tr, stopKA, layout.outSize())
 		go func() {
+			defer d.onDisconnect(tr)
 			tr.ReadLoop(d.handleReport)
-			d.onDisconnect(tr)
 		}()
 		return true
 	}
@@ -360,6 +428,8 @@ func (d *streamDockT) onDisconnect(tr hidTransport) {
 	}
 	held := d.keyDown
 	d.keyDown = map[byte]bool{}
+	d.uiHolds = nil
+	d.feedback = nil
 	d.transport = nil
 	d.layout = nil
 	d.info = streamDockInfoT{}
@@ -429,6 +499,10 @@ func (d *streamDockT) handleReport(rep []byte) {
 	changed := d.keyDown[code] != down
 	if changed {
 		d.keyDown[code] = down
+		if key, ok := layout.KeyByCode[code]; ok && key >= 0 && key < len(d.feedback) {
+			d.feedback[key].down = down
+			d.signalKey(key, down)
+		}
 	}
 	d.mu.Unlock()
 	if !changed {
@@ -460,6 +534,17 @@ func (d *streamDockT) handleReport(rep []byte) {
 // synthesized back to back, like Companion synthesizes them.
 func (d *streamDockT) handleSynth(layout *sdLayout, code byte) {
 	if idx, isKey := layout.KeyByCode[code]; isKey {
+		if zone := idx - layout.LCDCount; zone >= 0 && zone < models.DialCount && d.hasStripDisplay() {
+			stateMu.Lock()
+			tap := settings.Strip.N4.Sections[zone].Tap
+			stateMu.Unlock()
+			if tap != "" && tap != "key" {
+				if tap != models.StripUnused && d.onDial != nil {
+					d.onDial(dialEvent{Kind: dialEvLCDShort, X: zone*stripSegW + stripSegW/2, Y: 50, TapAction: tap})
+				}
+				return
+			}
+		}
 		if d.onKey != nil {
 			d.onKey(idx, "down")
 			d.onKey(idx, "up")
@@ -470,6 +555,104 @@ func (d *streamDockT) handleSynth(layout *sdLayout, code byte) {
 		d.onDial(dialEvent{Kind: dialEvPress, Dial: dial, Pressed: true})
 		d.onDial(dialEvent{Kind: dialEvPress, Dial: dial, Pressed: false})
 	}
+}
+
+type sdKeyFeedback struct {
+	down, pending, painted bool
+	showUntil              time.Time
+}
+
+// Called with mu held. Never delay input dispatch on an image upload.
+func (d *streamDockT) signalKey(key int, down bool) {
+	if down {
+		d.feedback[key].pending = true
+	}
+	select {
+	case d.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (d *streamDockT) uiHold(key int, source, phase string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.transport == nil || key < 0 || key >= len(d.feedback) {
+		return
+	}
+	d.uiHolds.update(key, source, phase, time.Now())
+	if phase != "heartbeat" {
+		d.signalKey(key, phase == "down")
+	}
+}
+
+func (d *streamDockT) animateKeys() {
+	d.mu.Lock()
+	tr, layout := d.transport, d.layout
+	active := false
+	for _, f := range d.feedback {
+		if f.pending || f.painted || f.down {
+			active = true
+			break
+		}
+	}
+	d.mu.Unlock()
+	if !active || tr == nil || layout == nil {
+		return
+	}
+	stateMu.Lock()
+	s := settings
+	stateMu.Unlock()
+	if s == nil {
+		return
+	}
+	d.writeMu.Lock()
+	defer d.writeMu.Unlock()
+	for key := 0; key < layout.LCDCount && key < len(layout.UploadIDs); key++ {
+		if err := d.paintKey(tr, layout, s, key, false); err != nil {
+			logf("[streamdock] Key %d feedback failed: %v", key+1, err)
+			return
+		}
+	}
+}
+
+// writeMu keeps the BAT header, JPEG chunks and STP together. Both full
+// repaints and animation frames use the same device-specific key mapping.
+func (d *streamDockT) paintKey(tr hidTransport, layout *sdLayout, s *models.Settings, key int, full bool) error {
+	now := time.Now()
+	d.mu.Lock()
+	if tr != d.transport {
+		d.mu.Unlock()
+		return nil
+	}
+	held, painted := false, false
+	if key < len(d.feedback) {
+		f := &d.feedback[key]
+		if f.pending {
+			// A quick tap can finish before the first frame is sent.
+			f.showUntil = now.Add(heldFrameInterval)
+			f.pending = false
+		}
+		held = f.down || now.Before(f.showUntil) || d.uiHolds.active(key, now)
+		painted = f.painted
+	}
+	d.mu.Unlock()
+	if !full && !held && !painted {
+		return nil
+	}
+	img := renderKeyImage(s.Button(key), layout.KeySize, held)
+	if held {
+		paintHeldPulse(img, now)
+	}
+	data := sdPrepareKeyImageFor(img, layout.KeySize, layout.PreRotateCW)
+	if err := writeDockImage(tr, layout, int(layout.UploadIDs[key]), data); err != nil {
+		return err
+	}
+	d.mu.Lock()
+	if tr == d.transport && key < len(d.feedback) {
+		d.feedback[key].painted = held
+	}
+	d.mu.Unlock()
+	return nil
 }
 
 // repaint pushes the brightness plus the connected deck's LCD
@@ -494,12 +677,15 @@ func (d *streamDockT) repaint(s *models.Settings, activeKey int) (res map[string
 		d.mu.Unlock()
 	}()
 	d.mu.Lock()
-	tr := d.transport
+	tr, layout := d.transport, d.layout
+	strip := d.info.StripDisplay
 	d.mu.Unlock()
 	if tr == nil {
 		return map[string]any{"ok": false, "simulation": true}
 	}
-	layout := d.activeLayout()
+	if layout == nil {
+		layout = sdN3Layout()
+	}
 	size := layout.outSize()
 	d.writeMu.Lock()
 	defer d.writeMu.Unlock()
@@ -507,15 +693,13 @@ func (d *streamDockT) repaint(s *models.Settings, activeKey int) (res map[string
 		return map[string]any{"ok": false, "error": err.Error()}
 	}
 	for k := 0; k < layout.LCDCount && k < len(layout.UploadIDs); k++ {
-		img := renderKeyImage(s.Button(k), layout.KeySize, false)
-		pkts, err := sdImagePacketsFor(layout.LCDCount, size, int(layout.UploadIDs[k]), sdPrepareKeyImageFor(img, layout.KeySize, layout.PreRotateCW))
-		if err != nil {
+		if err := d.paintKey(tr, layout, s, k, true); err != nil {
 			return map[string]any{"ok": false, "error": err.Error()}
 		}
-		for _, p := range pkts {
-			if err := tr.Write(p); err != nil {
-				return map[string]any{"ok": false, "error": err.Error()}
-			}
+	}
+	if strip {
+		if err := writeN4Strip(tr, layout, s, nil, true); err != nil {
+			return map[string]any{"ok": false, "error": err.Error()}
 		}
 	}
 	return map[string]any{"ok": true}
