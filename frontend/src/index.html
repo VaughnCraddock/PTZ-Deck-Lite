@@ -208,6 +208,31 @@
   <p class="note">ON: Windows starts the app by itself when you sign in — it lives in the tray by the clock and does not open the editor in your browser. OFF (the standard setting): the app only runs when you start it yourself. This is off unless you choose it here.</p>
 </fieldset>
 
+<fieldset id="relayPanel">
+  <legend>PTZ Deck Touch relay (optional)</legend>
+  <label><input id="relayEnabled" type="checkbox"> Relay mode — take control instructions from a PTZ Deck Touch</label>
+  <span id="relayState" class="note"></span>
+  <p>
+    <label>Listen port <input id="relayPort" type="number" size="7" placeholder="23230"></label>
+    <label>or Touch address <input id="relayTouchHost" size="22" placeholder="192.168.1.245:2323"></label>
+  </p>
+  <p>
+    <label>Serial input port <input id="relaySerialPort" size="10" placeholder="COM5"></label>
+    <label>Baud <input id="relaySerialBaud" type="number" size="7" placeholder="115200"></label>
+    <button id="relayApply" type="button">Apply relay settings</button>
+    <span id="relayApplyResult" role="status"></span>
+  </p>
+  <p class="note">With relay mode on, a PTZ Deck Touch drives the camera configured above: its stick moves the
+  camera (and stops the moment the stick centres or the link drops), and the controls you assigned actions to
+  <b>on the Touch itself</b> recall presets, zoom, run the mic stand and more. Leave the Touch address blank and
+  Lite listens on the port shown for a Touch (or a bridge for one) to connect; fill it in and Lite connects out to
+  that Touch console instead — the Touch's own address, port 2323. The serial input takes the same Touch event
+  lines from a serial port instead — for example an Arduino on a podium PC. Raw Touch controls (the D-pad, the
+  deck keys, the dial) do nothing until you assign each one a button action in the <b>relay</b> section of the
+  settings file — nothing is assigned for you. While relay mode is on, anything on this network that can reach
+  the listen port can send camera commands — turn it off when you are not using it.</p>
+</fieldset>
+
 <fieldset id="serialPanel">
   <legend>USB serial device — mic stand / podium lift (optional)</legend>
   <label>Name <input id="sdName" size="22"></label>
@@ -319,6 +344,11 @@
         <option value="atem-auto">Switcher (ATEM): AUTO transition</option>
         <option value="window-show">Window: show an app's second window fullscreen on a display (JW Library / Zoom)</option>
         <option value="window-toggle">Window: toggle two apps on the program display (Zoom ⇄ JW Library)</option>
+        <option value="window-minimize">Window: minimize an app's window (JW Library / Zoom / custom)</option>
+        <option value="window-maximize">Window: maximize an app's window (JW Library / Zoom / custom)</option>
+        <option value="app-launch">PC macro: start a program on this PC</option>
+        <option value="key-send">PC macro: send a keystroke / hotkey to this PC</option>
+        <option value="media-key">PC macro: media key (play/pause, next, previous, volume, mute)</option>
         <option value="home">Home</option>
         <option value="move-up">Move Up (hold)</option>
         <option value="move-down">Move Down (hold)</option>
@@ -374,6 +404,27 @@
       Address <input id="bOscAddress" size="18" placeholder="/TRACKING">
       Arguments <input id="bOscArgs" size="18" placeholder="1, 2.5, hello">
       <span class="note">Comma-separated: whole numbers, decimals, or words.</span>
+    </td></tr>
+    <tr id="rowAppLaunch"><td>Program to start</td><td>
+      Path or name <input id="bAppPath" size="34" placeholder="C:\Program Files\Zoom\Zoom.exe  —  or just: notepad">
+      Arguments <input id="bAppArgs" size="22" placeholder="(optional)">
+      <span class="note">Started on this PC when the button is pressed, the way double-clicking it in Explorer would. A bare name (notepad, calc) works for programs Windows knows; anything else needs its full path.</span>
+    </td></tr>
+    <tr id="rowKeys"><td>Keystroke</td><td>
+      <input id="bKeys" size="26" placeholder="ctrl+shift+t">
+      <span class="note">Modifiers first, joined with +, then the key: ctrl+shift+t, alt+F4, win+d, F5, ctrl+alt+delete. Letters, digits, F1–F24, and named keys (enter, esc, tab, space, backspace, delete, insert, home, end, pageup, pagedown, the arrow keys) are understood. The keystroke goes to whichever program is in front on this PC.</span>
+    </td></tr>
+    <tr id="rowMedia"><td>Media key</td><td>
+      <select id="bMediaKey">
+        <option value="play-pause">Play / Pause</option>
+        <option value="next">Next track</option>
+        <option value="prev">Previous track</option>
+        <option value="stop">Stop</option>
+        <option value="vol-up">Volume up</option>
+        <option value="vol-down">Volume down</option>
+        <option value="mute">Mute / unmute</option>
+      </select>
+      <span class="note">The same media keys a multimedia keyboard sends — the music/video app on this PC obeys them.</span>
     </td></tr>
     <tr id="rowWinDisplay"><td>Program display</td><td>
       <select id="bWinDisplay"></select>

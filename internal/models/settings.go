@@ -65,6 +65,17 @@ type Action struct {
 	// numbers printed on the ATEM itself (1 = Camera, 2 = Media in
 	// the standard Kingdom Hall layout).
 	AtemInput *int `json:"atemInput,omitempty"`
+	// Macro buttons (v3.11.0, macros.go): "app-launch" starts
+	// AppPath (with AppArgs as its argument string); "key-send"
+	// types the keystroke named by Keys (e.g. "ctrl+shift+t",
+	// "F5", "alt+F4", "win+d"); "media-key" presses the media key
+	// named by MediaKey ("play-pause", "next", "prev", "stop",
+	// "vol-up", "vol-down", "mute"). Window minimize / maximize
+	// reuse the Win* fields above, like window-show / window-toggle.
+	AppPath  string `json:"appPath,omitempty"`
+	AppArgs  string `json:"appArgs,omitempty"`
+	Keys     string `json:"keys,omitempty"`
+	MediaKey string `json:"mediaKey,omitempty"`
 }
 
 func (a *Action) AtemInputOr(d int) int {
@@ -363,6 +374,62 @@ type NumPadSettings struct {
 	// corner (bottom-right of the work area).
 	AssistantX *int `json:"assistantX,omitempty"`
 	AssistantY *int `json:"assistantY,omitempty"`
+}
+
+// RelaySettings (v3.11.0) — PTZ Deck Touch relay mode (relay.go).
+// When Enabled, Lite takes control instructions from a PTZ Deck
+// Touch (or any sender of the same event lines) and executes them
+// against the configured camera and button actions. The wire
+// format is the Touch event stream documented in the Touch
+// firmware (BENCH-DEVKIT.md stage 6 + the v1.2 action stream):
+// "EVT v=1 src=..." lines (link hello/goodbye, the stick, raw
+// controls) and "EVT v=2 src=action name=<action> state=<down|up>"
+// lines (controls the user assigned an action to ON THE TOUCH —
+// the Touch ships all-unassigned, per the no-auto-assign rule).
+//
+// Three inputs, all feeding the one line handler:
+//   - ListenPort: Lite listens on this TCP port; a Touch (or a
+//     bridge for one) connects and sends event lines.
+//   - TouchHost: optional "host:port" — Lite connects OUT to a
+//     Touch console instead (the shipping Touch firmware serves
+//     its consoles; it does not dial out). Same stream either way.
+//   - SerialPort: optional serial input (e.g. an Arduino on a
+//     podium PC forwarding the same lines), at SerialBaud.
+//
+// Actions maps a raw v=1 control name to the button Action it
+// fires: "dpad-up", "center-left", "key", "psh", "key0",
+// "deck-1A" (deck keys by their printed names), "knob-K1"
+// (push), "knob-K1-left" / "knob-K1-right" (turns), "dial-left" /
+// "dial-right". ABSENT MEANS UNASSIGNED: the control is logged
+// and does nothing — the standing no-auto-assign rule. The stick
+// needs no assignment: it always drives the configured camera,
+// and the v=2 action names carry their own meaning.
+type RelaySettings struct {
+	Enabled    bool               `json:"enabled"`
+	ListenPort int                `json:"listenPort,omitempty"`
+	TouchHost  string             `json:"touchHost,omitempty"`
+	SerialPort string             `json:"serialPort,omitempty"`
+	SerialBaud int                `json:"serialBaud,omitempty"`
+	Actions    map[string]*Action `json:"actions,omitempty"`
+}
+
+// RelayListenPortOr resolves the listen port: unset means the
+// default 23230 (the Touch console family lives on 2323; Lite's
+// listener sits one decade up so the two never collide on one PC).
+func (r RelaySettings) RelayListenPortOr() int {
+	if r.ListenPort > 0 {
+		return r.ListenPort
+	}
+	return 23230
+}
+
+// RelaySerialBaudOr resolves the serial input baud: unset means
+// 115200, the Touch console baud.
+func (r RelaySettings) RelaySerialBaudOr() int {
+	if r.SerialBaud > 0 {
+		return r.SerialBaud
+	}
+	return 115200
 }
 
 // NumPadKeyCount is the number of keys on a standard number pad.
@@ -698,6 +765,12 @@ type Settings struct {
 	// keyboard changes until the user turns the mode on.
 	NumPad  NumPadSettings `json:"numPad"`
 	Buttons []*Button      `json:"buttons"`
+	// Relay (v3.11.0): PTZ Deck Touch relay mode. Pre-v3.11.0
+	// files have no "relay" key; loadSettings starts from
+	// defaultSettings(), so an absent section lands on mode OFF
+	// with nothing assigned (Vaughn's no-defaults rule) and no
+	// listener opens until the user turns the mode on.
+	Relay RelaySettings `json:"relay"`
 	// UniversalDecks (v3.9.0): user-declared layouts for
 	// VSDinside / Mirabox-family decks Lite has no built-in
 	// profile for. Pre-v3.9.0 files have no "universalDecks"
@@ -741,7 +814,7 @@ var KnownSettingsKeys = []string{
 	"port", "deckModel", "brightness", "camera", "serialDevice",
 	"switcher", "dials", "strip", "buttons", "startupPreset",
 	"allowNetworkAccess", "startOnLogin", "numPad",
-	"universalDecks", "deckVendorIDs",
+	"universalDecks", "deckVendorIDs", "relay",
 }
 
 // AllowNetwork reports the effective network-access switch: an

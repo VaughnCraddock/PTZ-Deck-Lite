@@ -4,6 +4,43 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.11.0 — 2026-12-28
+
+Two features Vaughn asked for on the December 28 call: PTZ Deck
+Lite can now take its instructions from a PTZ Deck Touch (relay
+mode), and buttons can run PC macros.
+
+- **Relay mode (Settings → PTZ Deck Touch relay).** With relay
+  mode on, a PTZ Deck Touch drives the camera configured in
+  Lite. The Touch's stick moves the camera in proportion to its
+  deflection and stops the moment the stick centres, the link
+  drops, or the event stream goes quiet — the camera is never
+  left moving. Controls assigned an action on the Touch itself
+  (preset recalls and saves, pan / tilt / zoom holds, the mic
+  stand boom) arrive as EVT v=2 action lines and are carried
+  out here; this is the Lite half the Touch firmware has been
+  waiting for (its DESIGN.md called it "Lite 3.8"). Lite either
+  listens on a port for a Touch (or a bridge for one) to
+  connect, or connects out to a Touch console address — the
+  Touch serves its consoles on TCP port 2323 — and the same
+  event lines can also arrive on a serial port, for example
+  from an Arduino on a podium PC. Raw Touch controls (D-pad,
+  deck keys, knobs, the screen dial) fire only what you assign
+  each one in the settings file's relay section; nothing is
+  assigned for you. Relay mode is OFF unless you turn it on,
+  and the Dashboard status shows whether a Touch is actually
+  connected.
+- **PC macro buttons.** New button actions: start a program on
+  this PC (path plus optional arguments), send a keystroke or
+  hotkey (ctrl+shift+t, alt+F4, win+d, F-keys, named keys) to
+  the program in front, and press a media key (play/pause, next,
+  previous, stop, volume up/down, mute). Two new window actions
+  join window-show / window-toggle: minimize and maximize an
+  app's window, picked by the same JW Library / Zoom / custom
+  window rule. Macros are Windows actions, like the window
+  buttons; on other platforms the buttons say so instead of
+  failing quietly.
+
 ## v3.10.0 — 2026-12-28
 
 All changes in this release are by Sam Sabin, built on the v3.9.0

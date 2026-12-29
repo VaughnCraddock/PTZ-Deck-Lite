@@ -14,7 +14,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "3.10.0"
+const appVersion = "3.11.0"
 
 // minimizedArg is passed ONLY by the start-on-login entry
 // (autostart.go): the app starts exactly as usual — tray icon, web
@@ -234,6 +234,10 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// failure is logged and reported in the status (never hidden).
 	numPadProd.ApplySettings(settings)
 
+	// v3.11.0: PTZ Deck Touch relay mode — starts its listeners /
+	// connections only when the saved setting says the mode is on.
+	relayProd.Configure(settings.Relay)
+
 	// v2.1.0: the ATEM switcher supervisor (connects when switcher
 	// control is enabled and an address is set) and its periodic
 	// real connection test for the dashboard's switcher card.
@@ -319,6 +323,9 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// same quit path, so the outgoing copy always unhooks before
 	// the incoming copy installs its own hook.
 	numPadProd.Shutdown()
+	// v3.11.0: the same for the relay — close its inputs and stop
+	// any stick drive it had running.
+	relayProd.StopAll("app shutdown")
 	syncUSBPreview(true)
 	shutdownWebServer()
 	// Single instance: remove this run's instance file BEFORE the

@@ -177,6 +177,14 @@ func platMinimize(hwnd uintptr) {
 	procShowWindow.Call(hwnd, swMinimize)
 }
 
+// platMaximize (v3.11.0, for the window-maximize macro button):
+// maximize in place, on whichever display the window already
+// lives, and bring it to the front.
+func platMaximize(hwnd uintptr) {
+	procShowWindow.Call(hwnd, swMaximize)
+	procSetForegroundWindow.Call(hwnd)
+}
+
 // platParkMinimized moves a window's restore position onto the given
 // (main) display and minimizes it, so it ends up as a taskbar button
 // whose home is the main display, off the program display.

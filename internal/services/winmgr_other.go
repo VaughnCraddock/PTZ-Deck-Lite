@@ -24,4 +24,5 @@ func platListDisplays() []displayInfo { return nil }
 
 func platShowFullscreen(hwnd uintptr, d displayInfo) {}
 func platMinimize(hwnd uintptr)                      {}
+func platMaximize(hwnd uintptr)                      {}
 func platParkMinimized(hwnd uintptr, d displayInfo)  {}

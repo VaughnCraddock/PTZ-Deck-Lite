@@ -113,9 +113,15 @@ func runCameraAction(cam models.Camera, a *models.Action, phase string, ctx *act
 		}
 		return serialRunAction(ctx.serialDevice, a, phase)
 	}
-	if a != nil && (a.Type == "window-show" || a.Type == "window-toggle") {
+	if a != nil && (a.Type == "window-show" || a.Type == "window-toggle" ||
+		a.Type == "window-minimize" || a.Type == "window-maximize") {
 		// Window-control buttons bypass the camera too (winmgr.go).
 		return runWindowAction(a, phase)
+	}
+	if a != nil && (a.Type == "app-launch" || a.Type == "key-send" || a.Type == "media-key") {
+		// PC macro buttons (v3.11.0, macros.go) bypass the camera:
+		// they drive the PC the app runs on.
+		return runMacroAction(a, phase)
 	}
 	if a != nil && strings.HasPrefix(a.Type, "atem-") {
 		// Switcher buttons bypass the camera as well (atem.go): any
