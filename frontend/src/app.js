@@ -15,6 +15,8 @@ const ACTION_LABEL = {
   'serial-send': 'Serial cmd',
   'atem-program': 'ATEM Program', 'atem-preview': 'ATEM Preview', 'atem-cut': 'ATEM CUT', 'atem-auto': 'ATEM AUTO',
   'window-show': '🪟 Window FS', 'window-toggle': '🪟 Win Toggle',
+  'window-minimize': '🪟 Win Min', 'window-maximize': '🪟 Win Max',
+  'app-launch': '🚀 Launch app', 'key-send': '⌨️ Send keys', 'media-key': '⏯ Media key',
 };
 const QUICK = [
   { label: 'Video on key', symbol: '', color: '#165369', action: { type: 'video-key' }, text: 'Video' },
@@ -42,6 +44,8 @@ const QUICK = [
   { label: '🎬 ATEM AUTO', symbol: '', color: '#333333', action: { type: 'atem-auto' }, text: 'AUTO' },
   { label: '🪟 JW Library Fullscreen', symbol: '🪟', color: '#1f6feb', action: { type: 'window-show', winApp: 'jwlibrary' }, text: 'JW Library' },
   { label: '🪟 Zoom Toggle', symbol: '🪟', color: '#2d8cff', action: { type: 'window-toggle', winApp: 'zoom', winApp2: 'jwlibrary' }, text: 'Zoom' },
+  { label: '⏯ Play / Pause', symbol: '⏯', color: '#444444', action: { type: 'media-key', mediaKey: 'play-pause' }, text: 'Play' },
+  { label: '🚀 Start an app', symbol: '🚀', color: '#444444', action: { type: 'app-launch', appPath: '' }, text: 'App' },
 ];
 
 function getButton(key) {
@@ -181,6 +185,10 @@ function renderEditor() {
   $('bSpeed').value = b.action.speed ?? 5;
   $('bNudge').checked = !!b.action.nudge;
   $('bPulseMs').value = b.action.pulseMs ?? 120;
+  $('bAppPath').value = b.action.appPath || '';
+  $('bAppArgs').value = b.action.appArgs || '';
+  $('bKeys').value = b.action.keys || '';
+  $('bMediaKey').value = b.action.mediaKey || 'play-pause';
   $('bWinAppA').value = b.action.winApp || 'jwlibrary';
   $('bWinProcessA').value = b.action.winProcess || '';
   $('bWinTitleA').value = b.action.winTitle || '';
@@ -197,6 +205,7 @@ function actionAllowed(type) {
   const caps = camCaps();
   if (type === 'video-key') return true;
   if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-') || type.startsWith('atem-')) return true;
+  if (type === 'app-launch' || type === 'key-send' || type === 'media-key') return true;
   // v3.2.0 deck-level speed control: the speed and fine-mode buttons drive
   // app state, not the camera, so every camera type allows them; a nudge
   // is a move, so it follows the camera's move capability.
@@ -224,11 +233,16 @@ function updateActionRows() {
   $('rowPosition').style.display = t.startsWith('position') ? '' : 'none';
   $('rowOsc').style.display = t === 'osc-custom' ? '' : 'none';
   $('rowSerial').style.display = t === 'serial-send' ? '' : 'none';
+  $('rowAppLaunch').style.display = t === 'app-launch' ? '' : 'none';
+  $('rowKeys').style.display = t === 'key-send' ? '' : 'none';
+  $('rowMedia').style.display = t === 'media-key' ? '' : 'none';
   $('rowWinDisplay').style.display = t.startsWith('window-') ? '' : 'none';
   $('rowWinA').style.display = t.startsWith('window-') ? '' : 'none';
   $('rowWinB').style.display = t === 'window-toggle' ? '' : 'none';
   $('winALabel').textContent = t === 'window-toggle'
     ? 'Toggle: this window takes over the program display on the first press, and parks minimized on the main display on the second.'
+    : t === 'window-minimize' ? 'This window is minimized when pressed.'
+    : t === 'window-maximize' ? 'This window is maximized, where it already sits, when pressed.'
     : 'This window goes fullscreen on the program display when pressed.';
   $('winCustomA').style.display = $('bWinAppA').value === 'custom' ? '' : 'none';
   $('winCustomB').style.display = $('bWinAppB').value === 'custom' ? '' : 'none';
@@ -262,6 +276,16 @@ function applyEditor(saveNow) {
   }
   if (b.action.type.startsWith('atem-')) {
     b.action.atemInput = parseInt($('bAtemInput').value || '1', 10);
+  }
+  if (b.action.type === 'app-launch') {
+    b.action.appPath = $('bAppPath').value;
+    b.action.appArgs = $('bAppArgs').value;
+  }
+  if (b.action.type === 'key-send') {
+    b.action.keys = $('bKeys').value;
+  }
+  if (b.action.type === 'media-key') {
+    b.action.mediaKey = $('bMediaKey').value;
   }
   if (b.action.type.startsWith('window-')) {
     b.action.winApp = $('bWinAppA').value;
@@ -1643,6 +1667,51 @@ async function wireStartOnLogin() {
   };
 }
 
+// ---- PTZ Deck Touch relay settings (Settings view, v3.11.0) ----
+// The fields initialise from the editor-settings load; Apply posts
+// the whole section to /api/relay, which applies it immediately
+// (listeners restart) and answers with the honest relay status —
+// enabled is not the same as connected, and the state line says
+// which one it is.
+function wireRelay() {
+  const cb = $('relayEnabled');
+  if (!cb) return;
+  const r = (settings && settings.relay) || {};
+  cb.checked = r.enabled === true;
+  $('relayPort').value = r.listenPort || '';
+  $('relayTouchHost').value = r.touchHost || '';
+  $('relaySerialPort').value = r.serialPort || '';
+  $('relaySerialBaud').value = r.serialBaud || '';
+  const showState = (st) => {
+    if (!st) { $('relayState').textContent = cb.checked ? 'Currently ON.' : 'Currently OFF.'; return; }
+    let s = st.enabled ? 'ON' : 'OFF';
+    if (st.enabled) {
+      s += st.connected ? ' — a Touch input is connected.' : (st.listening ? ' — listening, no Touch connected yet.' : ' — starting…');
+      if (st.lastError) s += ' Last problem: ' + st.lastError;
+    }
+    $('relayState').textContent = 'Currently ' + s;
+  };
+  showState(status && status.relay);
+  $('relayApply').onclick = async () => {
+    const body = {
+      enabled: cb.checked,
+      listenPort: parseInt($('relayPort').value || '0', 10),
+      touchHost: $('relayTouchHost').value.trim(),
+      serialPort: $('relaySerialPort').value.trim(),
+      serialBaud: parseInt($('relaySerialBaud').value || '0', 10),
+    };
+    const resp = await api('/api/relay', body);
+    if (!resp.ok) {
+      $('relayApplyResult').textContent = 'Apply failed: ' + (resp.error || 'unknown');
+      return;
+    }
+    if (settings) settings.relay = { ...(settings.relay || {}), ...body };
+    if (resp.relay) status.relay = resp.relay;
+    showState(resp.relay);
+    $('relayApplyResult').textContent = 'Applied.';
+  };
+}
+
 // ---- Number Pad Mode toggle + assistant button (v2.5.0) ----
 // The toggle posts to its own endpoint, which applies it
 // IMMEDIATELY (the hook installs/uninstalls at once — it does not
@@ -1674,6 +1743,7 @@ async function wireNumPad() {
   wireNetAccess();
   wireStartOnLogin();
   wireNumPad();
+  wireRelay();
 
 // ---- VSDinside / Mirabox stream docks (v3.9.0) ----
 // The connected line, the unknown-deck notice and the built-in

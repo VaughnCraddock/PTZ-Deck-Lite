@@ -266,6 +266,9 @@ func statusObj() map[string]any {
 		// v2.5.0: Number Pad Mode's honest capture state (enabled in
 		// settings vs actually capturing, plus the last hook error).
 		"numPad": numPadProd.Status(),
+		// v3.11.0: relay mode state (enabled vs actually listening /
+		// connected, the Touch frame, the last event line seen).
+		"relay": relayStatusObj(),
 		// lanURL (v2.2.0, qr.go): the address phones/tablets on
 		// this network should open, computed server-side from the
 		// PC's own interfaces — the browser's location.hostname
@@ -663,6 +666,7 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 	// repaint the assistant window.
 	numPadProd.ApplySettings(s)
 	numPadProd.RefreshAssistant()
+	relayProd.Configure(s.Relay)
 	api.WriteJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -1170,6 +1174,7 @@ func (controller) RestoreSettings(raw []byte) error {
 	// the hook in line with the restored settings.
 	numPadProd.ApplySettings(s)
 	numPadProd.RefreshAssistant()
+	relayProd.Configure(s.Relay)
 	return nil
 }
 
@@ -1246,6 +1251,60 @@ func (controller) NumPad(w http.ResponseWriter, r *http.Request) {
 	st := numPadProd.Status()
 	logf("[numpad] Number Pad Mode toggled from the editor: enabled=%v active=%v", st.Enabled, st.Active)
 	api.WriteJSON(w, 200, map[string]any{"ok": true, "numPad": st})
+}
+
+// v3.11.0: Relay mode settings (relay.go). Like the number pad
+// toggle, this applies IMMEDIATELY: the listeners / connections
+// restart to match the posted section, the section is saved, and
+// the answer carries the honest relay status — enabled in
+// settings is not the same as actually connected, and the
+// response says which one it is. A body field that is absent
+// keeps its saved value, so the editor can post the whole
+// section or just the toggle.
+func (controller) Relay(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Enabled    *bool                     `json:"enabled"`
+		ListenPort *int                      `json:"listenPort"`
+		TouchHost  *string                   `json:"touchHost"`
+		SerialPort *string                   `json:"serialPort"`
+		SerialBaud *int                      `json:"serialBaud"`
+		Actions    map[string]*models.Action `json:"actions"`
+	}
+	if err := json.Unmarshal(api.ReadBody(r), &body); err != nil {
+		api.WriteJSON(w, 400, map[string]any{"ok": false, "error": "Invalid relay settings"})
+		return
+	}
+	stateMu.Lock()
+	cfg := settings.Relay
+	if body.Enabled != nil {
+		cfg.Enabled = *body.Enabled
+	}
+	if body.ListenPort != nil {
+		cfg.ListenPort = *body.ListenPort
+	}
+	if body.TouchHost != nil {
+		cfg.TouchHost = *body.TouchHost
+	}
+	if body.SerialPort != nil {
+		cfg.SerialPort = *body.SerialPort
+	}
+	if body.SerialBaud != nil {
+		cfg.SerialBaud = *body.SerialBaud
+	}
+	if body.Actions != nil {
+		cfg.Actions = body.Actions
+	}
+	settings.Relay = cfg
+	s := settings
+	stateMu.Unlock()
+	if err := store.Save(s); err != nil {
+		api.WriteJSON(w, 500, map[string]any{"ok": false, "error": "Relay settings could not be saved: " + err.Error()})
+		return
+	}
+	relayProd.Configure(cfg)
+	st := relayStatusObj()
+	logf("[relay] Relay settings applied from the editor: enabled=%v listening=%v connected=%v", st.Enabled, st.Listening, st.Connected)
+	api.WriteJSON(w, 200, map[string]any{"ok": true, "relay": st})
 }
 
 // v3.9.0: Universal deck declarations (streamdock_profiles.go).

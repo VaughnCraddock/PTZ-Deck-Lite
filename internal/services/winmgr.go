@@ -241,6 +241,23 @@ func runWindowAction(a *models.Action, phase string) ActionResult {
 	ruleA := ruleFor(a.WinApp, a.WinProcess, a.WinTitle)
 
 	switch a.Type {
+	case "window-minimize", "window-maximize":
+		// v3.11.0 macro buttons: minimize / maximize the picked
+		// window in place (no display move — that is window-show's
+		// job). The window is picked by the same rule as the other
+		// window actions.
+		w := pickWindow(ruleA, displays)
+		logPick(ruleA, w, target)
+		if w == nil {
+			return ActionResult{OK: false, Error: fmt.Sprintf("%s not found — is the app open?", ruleA.label)}
+		}
+		if a.Type == "window-minimize" {
+			platMinimize(w.HWND)
+			return ActionResult{OK: true, Query: fmt.Sprintf("%s minimized", ruleA.label)}
+		}
+		platMaximize(w.HWND)
+		return ActionResult{OK: true, Query: fmt.Sprintf("%s maximized", ruleA.label)}
+
 	case "window-show":
 		w := pickWindow(ruleA, displays)
 		logPick(ruleA, w, target)
