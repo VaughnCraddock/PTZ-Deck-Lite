@@ -452,7 +452,7 @@ function collectSerialDevice() {
 let dialSave = Promise.resolve();
 
 function updateDialPanel() {
-  $('dialPanel').hidden = $('deckModel').value !== 'plus';
+  $('dialPanel').hidden = !(models[$('deckModel').value]?.dialCount > 0);
 }
 
 function applyDialsToForm() {
@@ -799,7 +799,13 @@ async function init() {
   const data = await api('/api/bootstrap');
   settings = data.settings; models = data.models; status = data.status;
   editorSettingsLoaded = false; // bootstrap is the redacted copy
-  if (data.version) $('appVersion').textContent = 'v' + data.version;
+  if (data.version) {
+    const versionLabel = 'v' + data.version;
+    const settingsVersion = $('appVersion');
+    const dashboardVersion = $('dashVersion');
+    if (settingsVersion) settingsVersion.textContent = versionLabel;
+    if (dashboardVersion) dashboardVersion.textContent = versionLabel;
+  }
   cameraTypes = data.cameraTypes || {}; capabilities = data.capabilities || {};
   const ct = $('camType');
   ct.innerHTML = Object.entries(cameraTypes).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');

@@ -9,19 +9,21 @@ package models
 
 // Editor models — identical to the Node edition's models.js.
 type EditorModel struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	Columns  int    `json:"columns"`
-	Rows     int    `json:"rows"`
-	KeyCount int    `json:"keyCount"`
-	IconSize int    `json:"iconSize"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Columns   int    `json:"columns"`
+	Rows      int    `json:"rows"`
+	KeyCount  int    `json:"keyCount"`
+	IconSize  int    `json:"iconSize"`
+	DialCount int    `json:"dialCount,omitempty"`
 }
 
 var EditorModels = map[string]EditorModel{
 	"mini":     {ID: "mini", Name: "Stream Deck Mini (6 keys)", Columns: 3, Rows: 2, KeyCount: 6, IconSize: 80},
 	"original": {ID: "original", Name: "Stream Deck Original / MK.2 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 72},
 	"xl":       {ID: "xl", Name: "Stream Deck XL (32 keys)", Columns: 8, Rows: 4, KeyCount: 32, IconSize: 96},
-	"plus":     {ID: "plus", Name: "Stream Deck + (8 keys, 4 dials + touch strip)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 120},
+	"plus":     {ID: "plus", Name: "Stream Deck + (8 keys, 4 dials + touch strip)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 120, DialCount: 4},
+	"vsd-n4":   {ID: "vsd-n4", Name: "VSDinside N4 (10 keys, 4 knobs)", Columns: 5, Rows: 2, KeyCount: 10, IconSize: 112, DialCount: 4},
 	"neo":      {ID: "neo", Name: "Stream Deck Neo (8 keys)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 96},
 }
 
@@ -35,6 +37,7 @@ var EditorModels = map[string]EditorModel{
 //	Gen1 (BMP keys): original Stream Deck (0x0060) — two 8191-byte packets.
 type HwModel struct {
 	UprightKeyJPEG bool // key JPEG uses the rendered orientation on this hardware
+	VSDN4          bool // Mirabox/Ajazz AKP05-family CRT protocol
 	Name           string
 	Gen            int // 1 = BMP original, 2 = JPEG, 3 = BMP mini-style (gen1 header, 1024B packets)
 	KeyCount       int
@@ -63,3 +66,22 @@ var HwModels = map[uint16]HwModel{
 }
 
 const ElgatoVendorID = 0x0fd9
+
+const VSDinsideVendorID = 0x5548
+
+// VSDModels is separate from HwModels because different vendors reuse PIDs.
+var VSDModels = map[uint32]HwModel{
+	uint32(VSDinsideVendorID)<<16 | 0x1004: {
+		Name: "VSDinside N4", VSDN4: true, KeyCount: 10, IconSize: 112,
+		DialCount: 4, LcdWidth: 800, LcdHeight: 100,
+	},
+}
+
+func LookupHwModel(vendorID, productID uint16) (HwModel, bool) {
+	if vendorID == ElgatoVendorID {
+		model, ok := HwModels[productID]
+		return model, ok
+	}
+	model, ok := VSDModels[uint32(vendorID)<<16|uint32(productID)]
+	return model, ok
+}

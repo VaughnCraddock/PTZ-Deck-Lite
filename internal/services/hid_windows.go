@@ -63,44 +63,41 @@ type hiddAttributes struct {
 
 // hidpCaps mirrors HIDP_CAPS (hidpi.h): every field is a USHORT.
 type hidpCaps struct {
-	Usage                    uint16
-	UsagePage                uint16
-	InputReportByteLength    uint16
-	OutputReportByteLength   uint16
-	FeatureReportByteLength  uint16
-	Reserved                 [17]uint16
-	NumberLinkCollectionNode uint16
-	NumberInputButtonCaps    uint16
-	NumberInputValueCaps     uint16
-	NumberInputDataIndices   uint16
-	NumberOutputButtonCaps   uint16
-	NumberOutputValueCaps    uint16
-	NumberOutputDataIndices  uint16
-	NumberFeatureButtonCaps  uint16
-	NumberFeatureValueCaps   uint16
-	NumberFeatureDataIndices uint16
+	Usage                     uint16
+	UsagePage                 uint16
+	InputReportByteLength     uint16
+	OutputReportByteLength    uint16
+	FeatureReportByteLength   uint16
+	Reserved                  [17]uint16
+	NumberLinkCollectionNodes uint16
+	NumberInputButtonCaps     uint16
+	NumberInputValueCaps      uint16
+	NumberInputDataIndices    uint16
+	NumberOutputButtonCaps    uint16
+	NumberOutputValueCaps     uint16
+	NumberOutputDataIndices   uint16
+	NumberFeatureButtonCaps   uint16
+	NumberFeatureValueCaps    uint16
+	NumberFeatureDataIndices  uint16
 }
 
 // hidpStatusSuccess is HIDP_STATUS_SUCCESS from hidpi.h.
 const hidpStatusSuccess = 0x00110000
 
-// usagePageOf reads a device handle's top-level collection usage
-// page via HidD_GetPreparsedData + HidP_GetCaps. Any failure
-// returns 0 ("unknown") — enumeration must never lose a device
-// over a caps read.
-func usagePageOf(h windows.Handle) uint16 {
+// usageOf reads a handle's top-level collection usage and usage page.
+func usageOf(h windows.Handle) (uint16, uint16) {
 	var preparsed uintptr
 	r, _, _ := procHidDGetPreparsed.Call(uintptr(h), uintptr(unsafe.Pointer(&preparsed)))
 	if r == 0 || preparsed == 0 {
-		return 0
+		return 0, 0
 	}
 	defer procHidDFreePreparsed.Call(preparsed)
 	var caps hidpCaps
 	status, _, _ := procHidPGetCaps.Call(preparsed, uintptr(unsafe.Pointer(&caps)))
 	if int32(status) != hidpStatusSuccess {
-		return 0
+		return 0, 0
 	}
-	return caps.UsagePage
+	return caps.UsagePage, caps.Usage
 }
 
 func init() {
@@ -160,9 +157,9 @@ func enumerateHID() []hidDeviceInfo {
 		if r, _, _ := procHidDGetSerial.Call(uintptr(h), uintptr(unsafe.Pointer(&sbuf[0])), uintptr(len(sbuf)*2)); r != 0 {
 			serial = windows.UTF16ToString(sbuf)
 		}
-		usagePage := usagePageOf(h)
+		usagePage, usage := usageOf(h)
 		windows.CloseHandle(h)
-		out = append(out, hidDeviceInfo{Path: path, VendorID: attrs.VendorID, ProductID: attrs.ProductID, Serial: serial, UsagePage: usagePage})
+		out = append(out, hidDeviceInfo{Path: path, VendorID: attrs.VendorID, ProductID: attrs.ProductID, Serial: serial, UsagePage: usagePage, Usage: usage})
 	}
 	return out
 }
@@ -205,7 +202,14 @@ func (t *winTransport) SetFeature(data []byte) error {
 }
 
 func (t *winTransport) ReadLoop(onReport func([]byte)) {
-	buf := make([]byte, 1024)
+	t.ReadLoopSize(1024, onReport)
+}
+
+func (t *winTransport) ReadLoopSize(size int, onReport func([]byte)) {
+	if size < 1 {
+		return
+	}
+	buf := make([]byte, size)
 	for {
 		// The handle was opened with FILE_FLAG_OVERLAPPED, so the read must
 		// pass an Overlapped struct with an event — a nil overlapped pointer
@@ -222,6 +226,7 @@ func (t *winTransport) ReadLoop(onReport func([]byte)) {
 		}
 		windows.CloseHandle(event)
 		if err != nil {
+			logf("[deck] HID read stopped: %v (report size %d)", err, size)
 			return
 		}
 		if read > 0 {

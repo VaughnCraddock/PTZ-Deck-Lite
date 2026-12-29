@@ -97,7 +97,7 @@ func unoR4Steps(baud int) []string {
 	return []string{
 		"Install the Arduino IDE from the Arduino software page (the link below). Accept the driver prompt if Windows shows one.",
 		"Open the Arduino IDE. Open Boards Manager.",
-		"Search for: Arduino UNO R4 Boards. Install that package.",
+		"In Boards Manager, search for Arduino UNO R4 Boards and install the package. It supports UNO R4 Minima, UNO R4 WiFi, and Nano R4.",
 		"Unplug the stand controller. Plug it in again with a USB data cable.",
 		"Open Windows Device Manager. Open Ports (COM & LPT). Confirm the Arduino shows a COM port number.",
 		"Close the Arduino IDE and its Serial Monitor. One program can hold a COM port at a time.",
@@ -205,14 +205,14 @@ func depCheckSerial(d depCheckDeps, s *models.Settings) depCheckItem {
 	}
 	if !found {
 		item.State = depNeedsAttention
-		item.Detail = fmt.Sprintf("The stand controller on %s was not found on this PC. Check the USB cable first. If this PC has never run the stand, the Arduino Uno R4 support is probably not installed yet — follow the steps.", port)
+		item.Detail = fmt.Sprintf("The stand controller on %s was not found on this PC. Check the USB cable first. If this PC has never run the stand, Arduino UNO R4 or Nano R4 support may not be installed yet — follow the steps.", port)
 		item.Steps = unoR4Steps(baud)
 		item.Link = unoR4Link
 		return item
 	}
 	if err := d.probeOpenPort(port, baud); err != nil {
 		item.State = depNeedsAttention
-		item.Detail = fmt.Sprintf("%s is present but PTZ Deck Lite could not open it (%v). The port may be held by another program — close the Arduino IDE and Serial Monitor — or the Arduino Uno R4 driver may be missing. Follow the steps, then check again.", port, err)
+		item.Detail = fmt.Sprintf("%s is present but PTZ Deck Lite could not open it (%v). The port may be held by another program — close the Arduino IDE and Serial Monitor — or Arduino UNO R4 or Nano R4 support may be missing. Follow the steps, then check again.", port, err)
 		item.Steps = unoR4Steps(baud)
 		item.Link = unoR4Link
 		return item
