@@ -4,6 +4,64 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.9.0 — 2026-12-28
+
+Lite now supports the whole VSDinside / Mirabox stream dock family,
+not just the N3. Built-in profiles cover 14 models — the N3, N4,
+N4 Pro, 293V3, Stream Dock XL, HSV 293S, Ajazz AKP153 and AKP153E,
+Streonor S15, M18, M18V3, N1, K1 Pro and their rebadges — and any
+other deck in the family can be added by declaring its layout in
+Settings (picture-key rows and columns, plain-key rows and columns,
+knob count, touch strip, key size). A declaration is saved per
+device and never assigns anything: a new deck's keys and knobs
+start unassigned, like every other control in Lite.
+
+- **One verified model, the rest from public data.** The N3 profile
+  is the bench-verified driver from v3.6.0 and is unchanged. The
+  other profiles were built from public data (Bitfocus Companion's
+  surface module and the OpenDeck community plugins) and are marked
+  "from public data, not bench-verified" in Settings until each one
+  gets bench time.
+- **N4 family.** 5 x 2 picture keys, four knobs, and the touch
+  strip's four soft keys and swipe gestures. The strip soft keys
+  and knob pushes do not send press/release pairs on this hardware;
+  Lite synthesizes a tap from the events they do send. The strip's
+  own display is not painted in this version.
+- **Known limits.** The Mirabox N1 boots into a built-in numpad
+  layer and needs a mode-switch command this driver does not send
+  yet. The Stream Dock XL's LED strips and the K1 Pro's RGB ring
+  are not driven. Picture painting on models other than the N3
+  follows each model's published key size and rotation, unverified
+  on hardware.
+
+## v3.6.0 — 2026-12-23
+
+PTZ Deck Lite now works with the VSDinside Stream Dock N3 out of
+the box, next to the Elgato Stream Decks it already supported.
+The N3 protocol support was measured on our own bench deck with
+PTZ Deck Interrogator — the connect sequence, the input map and
+the picture format were all verified against the real hardware
+before this driver was written. Your existing settings carry
+over unchanged.
+
+- **Stream Dock N3 support.** When an N3 is plugged in, Lite
+  finds it, runs its connect sequence and keeps it alive on its
+  own. No setup step and no vendor software needed.
+- **Keys.** The six picture keys (1A, 2A, 3A, 1B, 2B, 3B) are
+  Lite buttons 1 to 6 and show those buttons' labels, repainted
+  whenever a label, a button picture or the brightness changes.
+  The bottom row (1C, 2C, 3C) is buttons 7 to 9.
+- **Knobs.** The three knobs work like Stream Deck + dials:
+  K1, K2 and K3 are dials 1, 2 and 3. Turns and pushes run
+  whatever those dials are set to in Settings. The deck assigns
+  nothing itself — it only routes to the configuration you
+  already have.
+- **Live check still to come.** The protocol is proven with
+  this same deck on the bench relay, but this build has not yet
+  been run against the physical N3 itself — the bench deck is
+  attached to the relay board, not to a PC. That check comes
+  before this version is published.
+
 ## v3.5.0 — 2026-12-20
 
 Settings are easier to read and navigate, and USB serial setup is

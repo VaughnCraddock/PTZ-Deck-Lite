@@ -37,6 +37,12 @@ type hidDeviceInfo struct {
 	VendorID  uint16
 	ProductID uint16
 	Serial    string
+	// UsagePage is the HID usage page of this collection
+	// (v3.9.0): the stream-dock family gate needs it (the
+	// vendor protocol lives on 0xFFA0). 0 means the platform
+	// could not report one — callers treat 0 as "unknown", not
+	// as "not the vendor page".
+	UsagePage uint16
 }
 
 type hidTransport interface {

@@ -173,6 +173,9 @@ func (store *Store) Parse(data []byte) *models.Settings {
 		}
 	}
 	s.NumPad = models.MigrateNumPad(s.NumPad)
+	// v3.9.0: user-declared Universal deck layouts (absent in
+	// older files — nil in, nil out, no declarations).
+	s.UniversalDecks = models.MigrateUniversalDecks(s.UniversalDecks)
 	if s.SerialDevice.ComPort == "" && s.SerialDevice.Name == "" && s.SerialDevice.Baud == 0 {
 		s.SerialDevice = models.SerialDevice{Name: "Mic Stand (Arduino)", ComPort: "COM3", Baud: 9600}
 	}

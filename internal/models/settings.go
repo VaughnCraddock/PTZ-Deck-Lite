@@ -14,7 +14,10 @@
 // from an honest 0 — a preset numbered 0 is real, a missing one is not.
 package models
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Settings mirrors the Node edition's settings.json exactly, so a settings
 // file moves between editions unchanged. One Go-edition addition:
@@ -436,6 +439,167 @@ func (s *Settings) NumPadAssigned(idx int) bool {
 	return b != nil && b.Action != nil && b.Action.Type != "" && b.Action.Type != "none"
 }
 
+// UniversalDeckProfile is one user-declared layout for a
+// VSDinside / Mirabox-family stream dock that Lite has no
+// built-in profile for (v3.9.0, streamdock_profiles.go). The
+// user declares the deck's shape — how many picture (LCD) keys
+// in how many rows and columns, how many plain keys, how many
+// knobs, whether it has a touch strip, and the picture-key size
+// — and Lite drives it with the family protocol, best effort
+// from the family's known control codes.
+//
+// The declaration is keyed by USB VID+PID, with Serial narrowing
+// it to one physical unit when the deck reports a serial number
+// (two identical no-name decks can then carry different
+// layouts). Built-in profiles always win over a declaration for
+// the same VID+PID: a declaration can never shadow a model Lite
+// actually knows.
+//
+// NO DEFAULT ASSIGNMENTS applies here too: a universal deck's
+// keys and knobs start unassigned, exactly like every other
+// control in Lite — the declaration only says what the hardware
+// IS, never what its controls DO.
+type UniversalDeckProfile struct {
+	VID    uint16 `json:"vid"`
+	PID    uint16 `json:"pid"`
+	Serial string `json:"serial,omitempty"`
+	Name   string `json:"name,omitempty"`
+	// Picture (LCD) keys as rows x columns.
+	LCDRows int `json:"lcdRows"`
+	LCDCols int `json:"lcdCols"`
+	// Plain (non-picture) keys as rows x columns.
+	PlainRows int `json:"plainRows"`
+	PlainCols int `json:"plainCols"`
+	// Knobs is the rotary-encoder count (0..8).
+	Knobs int `json:"knobs"`
+	// Touch declares a touch interface (e.g. the N4's LCD
+	// strip). Stored and shown in the editor; strip input is
+	// routed as gestures, the strip display is not painted.
+	Touch bool `json:"touch,omitempty"`
+	// KeySize is the picture-key pixel size (square). 0 means
+	// the family default, 64.
+	KeySize int `json:"keySize,omitempty"`
+}
+
+// Bounds for a declared layout: generous ceilings, not a model
+// table — anything bigger is a typo, not a deck.
+const (
+	MaxDeckGridDim  = 16
+	MaxDeckKnobs    = 8
+	MinDeckKeySize  = 16
+	MaxDeckKeySize  = 512
+	DefaultDeckSize = 64
+)
+
+// MigrateUniversalDecks normalises the declared-profile list on
+// every load/save path: entries with no VID are dropped (they can
+// never match a device), numbers are clamped into the bounds
+// above, and duplicate (VID, PID, Serial) entries collapse to the
+// first. A user's real declarations pass through unchanged.
+func MigrateUniversalDecks(in []UniversalDeckProfile) []UniversalDeckProfile {
+	var out []UniversalDeckProfile
+	seen := map[string]bool{}
+	for _, p := range in {
+		if p.VID == 0 {
+			continue
+		}
+		key := fmt.Sprintf("%04x:%04x:%s", p.VID, p.PID, p.Serial)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		p.LCDRows = clampDim(p.LCDRows)
+		p.LCDCols = clampDim(p.LCDCols)
+		p.PlainRows = clampDim(p.PlainRows)
+		p.PlainCols = clampDim(p.PlainCols)
+		if p.Knobs < 0 {
+			p.Knobs = 0
+		}
+		if p.Knobs > MaxDeckKnobs {
+			p.Knobs = MaxDeckKnobs
+		}
+		if p.KeySize != 0 && (p.KeySize < MinDeckKeySize || p.KeySize > MaxDeckKeySize) {
+			p.KeySize = DefaultDeckSize
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+func clampDim(n int) int {
+	if n < 0 {
+		return 0
+	}
+	if n > MaxDeckGridDim {
+		return MaxDeckGridDim
+	}
+	return n
+}
+
+// LCDCount / PlainCount are the declared grid sizes as key counts.
+func (p UniversalDeckProfile) LCDCount() int   { return p.LCDRows * p.LCDCols }
+func (p UniversalDeckProfile) PlainCount() int { return p.PlainRows * p.PlainCols }
+
+// KeySizeOr resolves the declared picture-key size: the family
+// default (64) when the declaration left it unset.
+func (p UniversalDeckProfile) KeySizeOr() int {
+	if p.KeySize == 0 {
+		return DefaultDeckSize
+	}
+	return p.KeySize
+}
+
+// UniversalDeckFor finds the declaration for one physical deck:
+// an entry whose serial matches the deck's reported serial wins
+// first; otherwise the first VID+PID entry with no serial of its
+// own. A serial-carrying entry never matches a deck reporting a
+// different (or no) serial.
+func (s *Settings) UniversalDeckFor(vid, pid uint16, serial string) (UniversalDeckProfile, bool) {
+	if s == nil {
+		return UniversalDeckProfile{}, false
+	}
+	if serial != "" {
+		for _, p := range s.UniversalDecks {
+			if p.VID == vid && p.PID == pid && p.Serial == serial {
+				return p, true
+			}
+		}
+	}
+	for _, p := range s.UniversalDecks {
+		if p.VID == vid && p.PID == pid && p.Serial == "" {
+			return p, true
+		}
+	}
+	return UniversalDeckProfile{}, false
+}
+
+// DefaultDeckVendorIDs is the USB vendor set the stream-dock
+// enumerator watches by default (v3.9.0): the VSDinside /
+// Mirabox family and its rebadges — 0x5548 VSDinside/TreasLin,
+// 0x6602 + 0x6603 Mirabox, 0x0300 Ajazz, 0x1500 Soomfon,
+// 0x0B00 Mars Gaming, 0x0200 Redragon. A device must ALSO sit on
+// the vendor HID usage page (0xFFA0) to be considered a deck.
+var DefaultDeckVendorIDs = []int{0x5548, 0x6602, 0x6603, 0x0300, 0x1500, 0x0B00, 0x0200}
+
+// DeckVIDSet resolves the effective vendor set: the user's
+// stored list when they set one, the family defaults otherwise.
+// Stored values are decimal-or-hex JSON numbers as written by
+// the editor; out-of-range values are dropped here so a
+// hand-edited file cannot widen the set by accident.
+func (s *Settings) DeckVIDSet() map[uint16]bool {
+	ids := DefaultDeckVendorIDs
+	if s != nil && len(s.DeckVendorIDs) > 0 {
+		ids = s.DeckVendorIDs
+	}
+	out := map[uint16]bool{}
+	for _, id := range ids {
+		if id > 0 && id <= 0xFFFF {
+			out[uint16(id)] = true
+		}
+	}
+	return out
+}
+
 // Switcher is the ATEM video switcher section (v2.1.0, atem.go).
 // Settings files written before v2.1.0 have no "switcher" key at
 // all; loadSettings starts from DefaultSettings(), so an absent
@@ -530,6 +694,18 @@ type Settings struct {
 	// keyboard changes until the user turns the mode on.
 	NumPad  NumPadSettings `json:"numPad"`
 	Buttons []*Button      `json:"buttons"`
+	// UniversalDecks (v3.9.0): user-declared layouts for
+	// VSDinside / Mirabox-family decks Lite has no built-in
+	// profile for. Pre-v3.9.0 files have no "universalDecks"
+	// key and simply have no declarations — detection of known
+	// models is unaffected.
+	UniversalDecks []UniversalDeckProfile `json:"universalDecks,omitempty"`
+	// DeckVendorIDs (v3.9.0): the USB vendor IDs the stream
+	// dock enumerator watches, as JSON numbers. ABSENT MEANS
+	// THE FAMILY DEFAULTS (DeckVIDSet) — narrowing or widening
+	// the set is the user's explicit edit, never an upgrade
+	// side effect.
+	DeckVendorIDs []int `json:"deckVendorIDs,omitempty"`
 	// StartupPreset: on launch the app sends the camera to this preset
 	// (app numbering, from 1). nil = never chosen, defaults to 1;
 	// 0 = off (don't move the camera at startup). Vaughn, 2026-12-04.
@@ -561,6 +737,7 @@ var KnownSettingsKeys = []string{
 	"port", "deckModel", "brightness", "camera", "serialDevice",
 	"switcher", "dials", "strip", "buttons", "startupPreset",
 	"allowNetworkAccess", "startOnLogin", "numPad",
+	"universalDecks", "deckVendorIDs",
 }
 
 // AllowNetwork reports the effective network-access switch: an

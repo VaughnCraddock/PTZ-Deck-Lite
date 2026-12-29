@@ -14,7 +14,7 @@ import (
 // RELEASING.md). It is shown in the editor header, the tray tooltip
 // and the startup log line so the running build can be identified at
 // a glance.
-const appVersion = "3.5.0"
+const appVersion = "3.9.0"
 
 // minimizedArg is passed ONLY by the start-on-login entry
 // (autostart.go): the app starts exactly as usual — tray icon, web
@@ -124,6 +124,11 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	deck.onDial = dialEngineProd.handleEvent
 	dialEngineProd.strip = deck.repaintStrip
 	deck.onKey = func(key int, phase string) { handleKey(key, phase, "deck") }
+	// v3.6.0: the VSDinside Stream Dock N3 (streamdock.go) routes
+	// through the same two doorways — its keys into handleKey, its
+	// knobs into the dial engine.
+	streamDock.onKey = func(key int, phase string) { handleKey(key, phase, "streamdock") }
+	streamDock.onDial = dialEngineProd.handleEvent
 	deck.keyIsSerial = func(key int) bool {
 		stateMu.Lock()
 		defer stateMu.Unlock()
@@ -168,8 +173,9 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	discover()
 	deckCtx, stopDiscovery := context.WithCancel(context.Background())
 	var monitors sync.WaitGroup
-	monitors.Add(3)
+	monitors.Add(4)
 	go func() { defer monitors.Done(); deck.animateHeldKeys(deckCtx) }()
+	go func() { defer monitors.Done(); streamDock.monitor(deckCtx) }()
 	go func() { defer monitors.Done(); runVideoKeys(deckCtx) }()
 	go func() {
 		defer monitors.Done()
