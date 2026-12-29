@@ -1,0 +1,7 @@
+=== CONFIG === 
+helper-selector
+origin	https://github.com/VaughnCraddock/PTZ-Deck-Lite.git (fetch)
+origin	https://github.com/VaughnCraddock/PTZ-Deck-Lite.git (push)
+=== LSREMOTE === 
+LS-EXIT=0 
+=== PUSH N3 === 
