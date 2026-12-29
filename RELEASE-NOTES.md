@@ -4,6 +4,35 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.10.0 — 2026-12-28
+
+All changes in this release are by Sam Sabin, built on the v3.9.0
+universal Stream Dock support. His VSDinside N4 now connects and
+works in Lite, and the N4 touch bar is fully supported.
+
+- **N4 discovery fixed on Windows.** Lite 3.9.0 listed the N4
+  (5548:1004) in its built-in profiles but could not open it: the
+  driver picked the wrong HID collection and framed reads and
+  writes without the report ID byte Windows requires. The driver
+  now selects the vendor collection by its usage page and usage,
+  reads 513-byte reports, and prefixes outgoing reports with the
+  report ID. The fix is documented in ai_plans/teach_quill.md.
+- **Automatic model detection.** A connected N4 is detected and
+  selected in the deck model dropdown automatically.
+- **Touch bar display.** The N4 touch bar (not painted in v3.9.0)
+  now displays content in four independent sections, each with
+  its own content and tap assignment.
+- **Touch bar layout editor.** The touch bar layout settings are
+  in a collapsible editor section.
+- **Button press animations.** Picture keys show the Elgato-style
+  held-key animation while pressed.
+- **Custom declarations under "Other".** Declaring an unlisted
+  VSDinside / Mirabox device now starts from the "Other" option
+  in the deck model dropdown.
+- **Dashboard connection reporting.** The dashboard now reports
+  the Stream Dock connection state correctly for N4-only setups
+  (it previously checked only the Elgato connection).
+
 ## v3.9.0 — 2026-12-28
 
 Lite now supports the whole VSDinside / Mirabox stream dock family,

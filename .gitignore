@@ -3,3 +3,4 @@ build/
 ptzdecklite
 settings.json
 *.muse-github-snapshot-sync.json
+__debug_bin*
