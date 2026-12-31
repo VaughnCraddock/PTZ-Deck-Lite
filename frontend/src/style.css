@@ -1,4 +1,15 @@
 body { font-family: Arial, sans-serif; margin: 20px; max-width: 980px; }
+.page-manager, .deck-pages, #pageForm:not([hidden]) { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.page-manager { padding: 12px var(--gutter); background: white; border-bottom: 1px solid #cbdae4; }
+.page-manager .note, #pageForm { flex-basis: 100%; }
+.deck-pages { padding: 8px 12px; color: #294765; font-size: 14px; }
+.deck-pages[hidden], #pageForm[hidden] { display: none; }
+#editPages { padding: 0; }
+.deck-pages select { max-width: min(48vw, 260px); }
+.deck-pages button { min-width: 36px; }
+.button-workspace #addPage, .button-workspace #confirmPage { background: #195889; color: white; }
+#deletePage { color: #992831; }
+#pageMessage { font-size: 14px; }
 fieldset { margin: 14px 0; }
 #otherDeck { margin: 14px 0; padding: 12px 16px; border: 1px solid #cbd8e6; border-radius: 8px; }
 #otherDeck summary { cursor: pointer; font-weight: 600; }

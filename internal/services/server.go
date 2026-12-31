@@ -247,6 +247,8 @@ func statusObj() map[string]any {
 		msgTop = "Deck live."
 	}
 	return map[string]any{
+		"activePage": settings.ActivePage,
+		"pages":      settings.PageList(),
 		"deckModel":  settings.DeckModel,
 		"deck":       d,
 		"streamDock": sd,
@@ -288,8 +290,16 @@ func statusObj() map[string]any {
 // every press plus its camera dispatch result goes to the activity
 // log (log.go), so a press that "does nothing" leaves a trace.
 func handleKey(keyIndex int, phase string, source string) ActionResult {
+	return handlePageKey(keyIndex, phase, source, nil)
+}
+
+func handlePageKey(keyIndex int, phase string, source string, expected *int) ActionResult {
 	stateMu.Lock()
 	s := settings
+	if phase == "down" && expected != nil && *expected != s.ActivePage {
+		stateMu.Unlock()
+		return ActionResult{Error: "Page changed. Refresh the controls."}
+	}
 	cam, device, switcher := s.Camera, s.SerialDevice, s.Switcher
 	b := *s.Button(keyIndex)
 	if b.Action != nil {
@@ -299,7 +309,33 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 	if phase == "down" {
 		lastPressed = keyIndex
 	}
+	id := pressID{source, keyIndex}
+	if source == "web watchdog" {
+		id.source = "web"
+	}
+	if phase == "down" {
+		pressedActions[id] = b.Action
+		if source == "web" {
+			webKeyDown(keyIndex, b.Action.Type, time.Now())
+		}
+	} else if original, ok := pressedActions[id]; ok {
+		b.Action = original
+		delete(pressedActions, id)
+	} else if phase == "up" && len(s.DeckPages) > 0 {
+		stateMu.Unlock()
+		return ActionResult{OK: true, Skipped: true}
+	}
 	stateMu.Unlock()
+	if b.Action != nil && (b.Action.Type == "page-go" || b.Action.Type == "page-next" || b.Action.Type == "page-prev") {
+		if phase != "down" {
+			return ActionResult{OK: true, Skipped: true}
+		}
+		if err := changePage(pageRequest{Op: b.Action.Type, From: s.ActivePage, ID: b.Action.PageID}); err != nil {
+			logf("[pages] %v", err)
+			return ActionResult{Error: err.Error()}
+		}
+		return ActionResult{OK: true}
+	}
 	if source == "web" || source == "editor test" {
 		deck.uiHold(s, keyIndex, source, phase)
 		streamDock.uiHold(keyIndex, source, phase)
@@ -315,14 +351,17 @@ func handleKey(keyIndex int, phase string, source string) ActionResult {
 		savePosition: func(pos map[string]int) {
 			stateMu.Lock()
 			defer stateMu.Unlock()
-			bb := s.EnsureButton(keyIndex)
+			if settings.ActivePage != s.ActivePage {
+				return
+			}
+			bb := settings.EnsureButton(keyIndex)
 			if bb.Action == nil {
 				bb.Action = &models.Action{}
 			}
 			bb.Action.Type = "position-recall"
 			p, t, z := pos["pan"], pos["tilt"], pos["zoom"]
 			bb.Action.PosPan, bb.Action.PosTilt, bb.Action.PosZoom = &p, &t, &z
-			_ = store.Save(s)
+			_ = store.Save(settings)
 			logf("[camera] Position saved onto button %d: pan=%d tilt=%d zoom=%d", keyIndex+1, p, t, z)
 		},
 	}
@@ -379,7 +418,7 @@ func (controller) Bootstrap(w http.ResponseWriter, r *http.Request) {
 	// instead) — every phone on the Dashboard/Buttons views gets
 	// this, so the values must not be in it.
 	api.WriteJSON(w, 200, map[string]any{
-		"settings": api.RedactedSettings(settings), "models": models.EditorModels, "status": statusObj(),
+		"settings": api.RedactedSettings(editorPageSettings()), "models": models.EditorModels, "status": statusObj(),
 		"cameraTypes": cameraTypes, "capabilities": cameraCapabilities,
 		"version": appVersion,
 	})
@@ -396,7 +435,7 @@ func (controller) EditorSettings(w http.ResponseWriter, r *http.Request) {
 	// location (shown in the Backup box). Settings view only —
 	// deliberately NOT in /api/bootstrap, which every LAN phone
 	// receives.
-	api.WriteJSON(w, 200, map[string]any{"settings": settings, "version": appVersion,
+	api.WriteJSON(w, 200, map[string]any{"settings": editorPageSettings(), "version": appVersion,
 		"settingsPath": store.Path, "settingsDir": filepath.Dir(store.Path)})
 }
 
@@ -589,6 +628,12 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		next.DeckModel = "original"
 	}
 	stateMu.Lock()
+	if next.ActivePage != settings.ActivePage {
+		stateMu.Unlock()
+		api.WriteJSON(w, 409, map[string]any{"ok": false, "error": "Page changed. Reopen the intended page before saving."})
+		return
+	}
+	next.DeckPages, next.LastPageID = settings.DeckPages, settings.LastPageID
 	// The editor saves dial assignments independently. Older clients may
 	// still explicitly send these fields as part of a full settings save.
 	if body.SerialDevice == nil {
@@ -988,6 +1033,7 @@ func (controller) StartOnLogin(w http.ResponseWriter, r *http.Request) {
 
 func (controller) Key(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Page  *int `json:"page"`
 		Index int  `json:"index"`
 		Key   *int `json:"key"`
 		Down  bool `json:"down"`
@@ -998,15 +1044,7 @@ func (controller) Key(w http.ResponseWriter, r *http.Request) {
 		key = *body.Key
 	}
 	if body.Down {
-		stateMu.Lock()
-		b := settings.Button(key)
-		atype := "none"
-		if b.Action != nil {
-			atype = b.Action.Type
-		}
-		stateMu.Unlock()
-		webKeyDown(key, atype, time.Now())
-		result := handleKey(key, "down", "web")
+		result := handlePageKey(key, "down", "web", body.Page)
 		api.WriteJSON(w, 200, map[string]any{"ok": true, "camera": result})
 		return
 	}
@@ -1059,6 +1097,7 @@ func (controller) Preview(w http.ResponseWriter, r *http.Request) {
 
 func (controller) TestButton(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Page  *int   `json:"page"`
 		Key   int    `json:"key"`
 		Phase string `json:"phase"`
 	}
@@ -1067,7 +1106,7 @@ func (controller) TestButton(w http.ResponseWriter, r *http.Request) {
 	if body.Phase == "up" {
 		phase = "up"
 	}
-	result := handleKey(body.Key, phase, "editor test")
+	result := handlePageKey(body.Key, phase, "editor test", body.Page)
 	api.WriteJSON(w, 200, map[string]any{"ok": true, "camera": result})
 }
 
@@ -1084,6 +1123,7 @@ func (controller) LogClear(w http.ResponseWriter, r *http.Request) {
 
 func (controller) Upload(w http.ResponseWriter, r *http.Request) {
 	var body struct {
+		Page *int   `json:"page"`
 		Key  int    `json:"key"`
 		Ext  string `json:"ext"`
 		Data string `json:"data"`
@@ -1108,12 +1148,21 @@ func (controller) Upload(w http.ResponseWriter, r *http.Request) {
 	// Go edition: the picture lives inside settings.json (ImageData),
 	// keeping the deliverable at just the exe.
 	stateMu.Lock()
+	if body.Page != nil && settings.ActivePage != *body.Page {
+		stateMu.Unlock()
+		api.WriteJSON(w, 409, map[string]any{"ok": false, "error": "Page changed during upload."})
+		return
+	}
 	b := settings.EnsureButton(body.Key)
 	b.Image = filename
 	b.ImageData = body.Data
 	s := settings
+	err := store.Save(s)
 	stateMu.Unlock()
-	_ = store.Save(s)
+	if err != nil {
+		api.WriteJSON(w, 500, map[string]any{"ok": false, "error": err.Error()})
+		return
+	}
 	api.WriteJSON(w, 200, map[string]any{"ok": true, "filename": filename})
 }
 
@@ -1145,7 +1194,7 @@ func (controller) RestoreSettings(raw []byte) error {
 			nb.ImageData = ""
 			continue
 		}
-		if nb.ImageData == "" {
+		if nb.ImageData == "" && next.ActivePage == settings.ActivePage {
 			if ob := settings.Button(nb.Key); ob != nil && ob.Image == nb.Image {
 				nb.ImageData = ob.ImageData
 			}

@@ -107,7 +107,7 @@ func importSettings(w http.ResponseWriter, r *http.Request, restore func([]byte)
 	// silent data loss. Probe-unmarshal into a throwaway value
 	// first; loadSettings' own behaviour is unchanged.
 	var probe models.Settings
-	if err := json.Unmarshal(raw, &probe); err != nil {
+	if err := json.Unmarshal(raw, &probe); err != nil || !probe.ValidPages() {
 		WriteJSON(w, 400, map[string]any{"ok": false, "error": "That backup's contents don't match the settings format — nothing was changed"})
 		return
 	}

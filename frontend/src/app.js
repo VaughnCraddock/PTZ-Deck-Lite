@@ -3,6 +3,7 @@ let settings = null, models = {}, status = {}, selected = 0, previewVer = 0, cam
 
 const $ = (id) => document.getElementById(id);
 const ACTION_LABEL = {
+  'page-go': 'Go to page', 'page-next': 'Next page', 'page-prev': 'Previous page',
   'none': 'Nothing', 'preset-recall': 'Recall preset', 'preset-save': 'SAVE preset', 'home': 'Home',
   'move-up': 'Move ▲', 'move-down': 'Move ▼', 'move-left': 'Move ◀', 'move-right': 'Move ▶',
   'move-up-left': 'Move ↖', 'move-up-right': 'Move ↗', 'move-down-left': 'Move ↙', 'move-down-right': 'Move ↘',
@@ -47,6 +48,139 @@ const QUICK = [
   { label: '⏯ Play / Pause', symbol: '⏯', color: '#444444', action: { type: 'media-key', mediaKey: 'play-pause' }, text: 'Play' },
   { label: '🚀 Start an app', symbol: '🚀', color: '#444444', action: { type: 'app-launch', appPath: '' }, text: 'App' },
 ];
+
+// The controller owns the active page. Never replace camera settings or other
+// unsaved form fields when a hardware key changes the live layout.
+let pageRequestBusy = false, pagePoll = null;
+function pageList() {
+  return settings.deckPages?.length ? settings.deckPages : [{id:0,name:'Home'}];
+}
+function pageOptions() {
+  return pageList().map(p => new Option(p.name, String(p.id)));
+}
+function renderPageBars() {
+  const pages = pageList();
+  const active = settings.activePage || 0;
+  const index = pages.findIndex(p => p.id === active);
+  for (const id of ['editPages','dashGrid','btnGrid']) {
+    const grid = $(id);
+    if (!grid) continue;
+    let bar = grid;
+    if (id !== 'editPages') {
+      bar = $(id+'Pages');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.id = id+'Pages';
+        bar.className = 'deck-pages';
+        grid.before(bar);
+      }
+      if (pages.length === 1) { bar.replaceChildren(); bar.hidden = true; continue; }
+      bar.hidden = false;
+    }
+    const select = document.createElement('select');
+    select.setAttribute('aria-label','Active deck page');
+    select.append(...pageOptions());
+    select.value = String(active);
+    select.onchange = () => {
+      const to = Number(select.value);
+      select.value = String(active);
+      changePage('page-go',to);
+    };
+    const arrow = (label,op,glyph) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = glyph;
+      button.title = label;
+      button.setAttribute('aria-label',label);
+      button.disabled = pages.length < 2;
+      button.onclick = () => changePage(op);
+      return button;
+    };
+    bar.replaceChildren(arrow('Previous page','page-prev','‹'),select,arrow('Next page','page-next','›'),
+      document.createTextNode((index+1)+' / '+pages.length));
+  }
+  $('deletePage').hidden = active === 0;
+  const target = $('pageTarget');
+  const old = target.value;
+  target.replaceChildren(...pageOptions());
+  if (pages.some(p => String(p.id) === old)) target.value = old;
+}
+
+function acceptPage(data) {
+  const changed = settings.activePage !== data.activePage;
+  settings.deckPages = data.pages;
+  settings.activePage = data.activePage;
+  renderPageBars();
+  if (!changed) return;
+  releaseAllKeys();
+  settings.buttons = data.buttons || [];
+  status.lastPressed = -1;
+  previewVer++;
+  rotationKeys.clear();
+  $('multiRotate').checked = false;
+  $('pageForm').hidden = true;
+  $('pageMessage').textContent = '';
+  selected = 0;
+  editKind = 'deck';
+  renderGrid(); renderEditor(); renderLiveGrids(); renderNumPadGrid();
+}
+
+async function changePage(op,id=0,name='') {
+  const from = settings.activePage || 0;
+  if (pagePoll) await pagePoll;
+  if (pageRequestBusy) return;
+  pageRequestBusy = true;
+  try {
+    const result = await api('/api/pages',{op,id,name,from});
+    if (!result.ok) throw new Error(result.error || 'Could not switch pages.');
+    acceptPage(result);
+    $('pageForm').hidden = true;
+    $('pageMessage').textContent = op === 'add' ? 'Page created. Key 1 returns to the first page.' : '';
+  } catch (error) {
+    $('pageMessage').textContent = error.message;
+    $('dashStatus').textContent = error.message;
+  } finally { pageRequestBusy = false; }
+}
+
+function syncPage() {
+  if (!pagePoll) pagePoll = pollPage().finally(() => { pagePoll = null; });
+  return pagePoll;
+}
+async function pollPage() {
+  if (!settings || pageRequestBusy || document.hidden) return;
+  pageRequestBusy = true;
+  try {
+    const summary = await api('/api/pages?summary=1');
+    if (summary.activePage !== settings.activePage) {
+      const data = await api('/api/pages');
+      if (data.ok) acceptPage(data);
+    } else if (JSON.stringify(summary.pages) !== JSON.stringify(pageList())) {
+      settings.deckPages = summary.pages;
+      renderPageBars();
+    }
+  } catch (error) { console.warn('Deck page sync failed',error); }
+  finally { pageRequestBusy = false; }
+}
+
+function pageForm(op) {
+  const current = pageList().find(p => p.id === settings.activePage);
+  const form = $('pageForm');
+  form.hidden = false;
+  form.dataset.op = op;
+  $('pageName').value = op === 'add' ? 'Page '+(pageList().length+1) : current.name;
+  $('pageName').readOnly = op === 'delete';
+  $('confirmPage').textContent = {add:'Create page',rename:'Save name',delete:'Confirm deletion'}[op];
+  $('pageMessage').textContent = op === 'delete' ? 'This will delete the page and all its macros.' : '';
+  $('pageName').select();
+}
+$('addPage').onclick = () => pageForm('add');
+$('renamePage').onclick = () => pageForm('rename');
+$('deletePage').onclick = () => pageForm('delete');
+$('cancelPage').onclick = () => { $('pageForm').hidden = true; $('pageMessage').textContent = ''; };
+$('pageForm').onsubmit = e => {
+  e.preventDefault();
+  changePage(e.target.dataset.op,0,$('pageName').value);
+};
 
 function getButton(key) {
   let b = settings.buttons.find(x => x.key === key);
@@ -169,6 +303,10 @@ function renderEditor() {
   $('imageName').textContent = b.image ? ('Current picture: ' + b.image) : 'No picture — solid color is used';
   $('bPreview').src = editKind === 'numpad' ? `/api/numpad-preview/${padSelected}?v=${previewVer}` : `/api/preview/${selected}?v=${previewVer}`;
   $('bActionType').value = b.action.type || 'none';
+  $('pageTarget').value = String(b.action.pageId || 0);
+  for (const option of $('bActionType').options) {
+    if (option.value.startsWith('page-')) option.disabled = editKind !== 'deck';
+  }
   $('bPreset').value = b.action.preset ?? 1;
   $('bAtemInput').value = b.action.atemInput ?? 1;
   $('bPosPan').value = b.action.posPan ?? 0;
@@ -202,6 +340,7 @@ function renderEditor() {
 
 function camCaps() { return capabilities[settings.camera.type] || capabilities['ptzoptics-http'] || []; }
 function actionAllowed(type) {
+  if (type.startsWith('page-')) return editKind === 'deck';
   const caps = camCaps();
   if (type === 'video-key') return true;
   if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-') || type.startsWith('atem-')) return true;
@@ -224,6 +363,7 @@ function refreshActionOptions() {
 }
 function updateActionRows() {
   const t = $('bActionType').value;
+  $('rowPage').hidden = t !== 'page-go';
   $('videoAngleRow').style.display = t === 'video-key' ? '' : 'none';
   const backgroundColor = $('bColor');
   backgroundColor.hidden = t === 'video-key';
@@ -276,6 +416,10 @@ function applyEditor(saveNow) {
   }
   if (b.action.type.startsWith('atem-')) {
     b.action.atemInput = parseInt($('bAtemInput').value || '1', 10);
+  }
+  if (b.action.type.startsWith('page-')) {
+    if (b.action.type === 'page-go') b.action.pageId = Number($('pageTarget').value);
+    if (!b.label) b.label = b.action.type === 'page-go' ? $('pageTarget').selectedOptions[0].text : ACTION_LABEL[b.action.type];
   }
   if (b.action.type === 'app-launch') {
     b.action.appPath = $('bAppPath').value;
@@ -755,6 +899,7 @@ async function loadEditorSettings() {
   const data = await api('/api/editor-settings');
   if (!data || !data.settings) return false;
   settings = data.settings;
+  renderPageBars();
   if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
   editorSettingsLoaded = true;
   // v2.4.0: show where the settings file lives (Backup box).
@@ -799,11 +944,17 @@ async function saveAll() {
   settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
   // Dial and strip selections are persisted individually, including edits
   // from other windows. A general save must preserve those live assignments.
-  const { dials, strip, serialDevice, ...formSettings } = settings;
+  const { dials, strip, serialDevice, deckPages, ...formSettings } = settings;
   const r = await api('/api/settings', formSettings);
+  if (!r.ok) {
+    $('status').textContent = $('edMsg').textContent = 'Save failed: ' + r.error;
+    await syncPage();
+    return false;
+  }
   previewVer++;
   $('status').textContent = r.ok ? 'Saved ✔ — deck repainted.' : ('Save failed: ' + r.error);
   renderGrid(); renderNumPadGrid(); renderEditor(); renderLiveGrids();
+  return true;
 }
 
 async function loadWinLists() {
@@ -956,6 +1107,7 @@ function selectLayout(id) {
 async function refreshStatus() {
   const previousDeck = activeDeck(status);
   status = await api('/api/status');
+  renderDash();
   const d = activeDeck(status);
   if (d.connected && (!previousDeck.connected || previousDeck.modelId !== d.modelId || previousDeck.serial !== d.serial)) {
     if (d.profileId === 'n4') selectLayout('vsd-n4');
@@ -966,12 +1118,12 @@ async function refreshStatus() {
   if (status.cameraType === ($('camType') ? $('camType').value : '')) renderCamPanel();
   updateNumPadState();
   renderStreamDockPanel();
-  renderDash();
 }
 
 async function init() {
   const data = await api('/api/bootstrap');
   settings = data.settings; models = data.models; status = data.status;
+  renderPageBars();
   editorSettingsLoaded = false; // bootstrap is the redacted copy
   if (data.version) {
     const versionLabel = 'v' + data.version;
@@ -1020,6 +1172,8 @@ async function init() {
   loadSubnets();
   renderGrid(); renderEditor(); refreshStatus();
   setInterval(refreshStatus, 5000);
+  setInterval(syncPage, 1000);
+  document.addEventListener('visibilitychange',syncPage);
 }
 
 $('deckModel').onchange = ({ target }) => {
@@ -1040,7 +1194,7 @@ $('bWinAppB').onchange = updateActionRows;
 $('bWinPickA').onchange = () => winPickChanged('A');
 $('bWinPickB').onchange = () => winPickChanged('B');
 $('winRefresh').onclick = () => loadWinLists();
-$('applyBtn').onclick = async () => { await applyEditor(true); $('edMsg').textContent = 'Applied + saved ✔'; };
+$('applyBtn').onclick = async () => { if (await applyEditor(true)) $('edMsg').textContent = 'Applied + saved ✔'; };
 $('saveTop').onclick = saveAll;
 $('repaint').onclick = async () => { await api('/api/repaint', {}); $('status').textContent = 'Deck repainted.'; };
 $('clearBtn').onclick = async () => {
@@ -1049,7 +1203,8 @@ $('clearBtn').onclick = async () => {
   await saveAll();
 };
 $('testBtn').onclick = async () => {
-  await applyEditor(true);
+  const key = selected, page = settings.activePage;
+  if (!await applyEditor(true)) return;
   if (editKind === 'numpad') {
     const r = await api('/api/numpad-test', { index: padSelected });
     // momentary controls also need the UP (stop) half
@@ -1058,9 +1213,13 @@ $('testBtn').onclick = async () => {
     refreshStatus();
     return;
   }
-  const r = await api('/api/test-button', { key: selected });
+  const r = await api('/api/test-button', { key, page });
   // momentary controls also need the UP (stop) half
-  await api('/api/test-button', { key: selected, phase: 'up' });
+  await api('/api/test-button', { key, page, phase: 'up' });
+  if (settings.activePage !== page || getButton(key).action.type.startsWith('page-')) {
+    await syncPage();
+    return;
+  }
   $('edMsg').textContent = r.camera && r.camera.ok ? 'Sent to camera ✔' : ('Camera result: ' + JSON.stringify(r.camera || r));
   refreshStatus();
 };
@@ -1178,16 +1337,19 @@ if ($('depCheckBtn')) $('depCheckBtn').onclick = async () => {
   $('depCheckBtn').disabled = false;
 };
 $('bImageFile').onchange = async (e) => {
+  const page = settings.activePage, button = currentButton();
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = async () => {
+    if (settings.activePage !== page || currentButton() !== button) return;
     const data = String(reader.result).split(',')[1];
     const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
     const r = editKind === 'numpad'
       ? await api('/api/numpad-upload', { index: padSelected, ext, data })
-      : await api('/api/upload', { key: selected, ext, data });
-    if (r.ok) { currentButton().image = r.filename; await saveAll(); }
+      : await api('/api/upload', { key: selected, page, ext, data });
+    if (settings.activePage !== page || currentButton() !== button) return;
+    if (r.ok) { button.image = r.filename; button.imageData = data; await saveAll(); }
     else $('edMsg').textContent = 'Upload failed: ' + r.error;
   };
   reader.readAsDataURL(file);
@@ -1277,6 +1439,7 @@ async function showView(name) {
     try {
       const data = await api('/api/bootstrap');
       settings = data.settings; models = data.models; status = data.status;
+      renderPageBars();
       editorSettingsLoaded = false; // bootstrap is the redacted copy
       cameraTypes = data.cameraTypes || cameraTypes; capabilities = data.capabilities || capabilities;
     } catch (e) { /* keep what we have */ }
@@ -1309,7 +1472,10 @@ function sendWebKey(k, down) {
   // Keep a fast release behind its own press, including a serial boot wait.
   // Other keys remain independent.
   const previous = webKeyRequests.get(k) || Promise.resolve();
-  const request = previous.catch(() => {}).then(() => api('/api/key', { index: k, down }));
+  const page = settings.activePage;
+  const navigation = down && getButton(k).action.type.startsWith('page-');
+  const request = previous.catch(() => {}).then(() => api('/api/key', { index: k, down, page }));
+  if (navigation) request.then(syncPage, syncPage);
   webKeyRequests.set(k, request);
   request.then(cleanup, cleanup);
   function cleanup() { if (webKeyRequests.get(k) === request) webKeyRequests.delete(k); }
@@ -1744,6 +1910,9 @@ async function wireNumPad() {
   wireStartOnLogin();
   wireNumPad();
   wireRelay();
+  wireUniversalDeck();
+  showView('dashboard');
+})();
 
 // ---- VSDinside / Mirabox stream docks (v3.9.0) ----
 // The connected line, the unknown-deck notice and the built-in
@@ -1858,6 +2027,3 @@ function wireUniversalDeck() {
     }
   };
 }
-  wireUniversalDeck();
-  showView('dashboard');
-})();

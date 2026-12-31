@@ -1,4 +1,5 @@
 build/
+/.gocache/
 *.exe
 ptzdecklite
 settings.json

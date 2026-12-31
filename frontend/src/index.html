@@ -296,6 +296,20 @@
     </div>
     <span id="layoutModel"></span>
   </header>
+  <div class="page-manager">
+    <div id="editPages" class="deck-pages"></div>
+    <button type="button" id="addPage">+ Add page</button>
+    <button type="button" id="renamePage">Rename</button>
+    <button type="button" id="deletePage">Delete</button>
+    <form id="pageForm" hidden>
+      <label for="pageName">Page name</label>
+      <input id="pageName" maxlength="40" required>
+      <button id="confirmPage" type="submit">Create page</button>
+      <button id="cancelPage" type="button">Cancel</button>
+    </form>
+    <span id="pageMessage" role="status"></span>
+    <span class="note">Pages are shared across decks. Assign a Page action to a key to switch from the hardware.</span>
+  </div>
   <div class="rotation-tools">
     <label><input type="checkbox" id="multiRotate"> Select keys to rotate</label>
     <span id="rotationControls" hidden>
@@ -328,6 +342,7 @@
       </div>
       <div><img id="bPreview" width="96" height="96" alt="button preview"></div>
     </td></tr>
+    <tr id="rowPage"><td><label for="pageTarget">Destination</label></td><td><select id="pageTarget"></select></td></tr>
     <tr><td><label for="bActionType">Action</label></td><td>
       <select id="bActionType">
         <option value="none">— Nothing —</option>
@@ -349,7 +364,10 @@
         <option value="app-launch">PC macro: start a program on this PC</option>
         <option value="key-send">PC macro: send a keystroke / hotkey to this PC</option>
         <option value="media-key">PC macro: media key (play/pause, next, previous, volume, mute)</option>
-        <option value="home">Home</option>
+        <option value="page-go">Page: Go to a page</option>
+        <option value="page-next">Page: Next</option>
+        <option value="page-prev">Page: Previous</option>
+        <option value="home">Camera: Home</option>
         <option value="move-up">Move Up (hold)</option>
         <option value="move-down">Move Down (hold)</option>
         <option value="move-left">Move Left (hold)</option>

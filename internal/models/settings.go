@@ -25,6 +25,7 @@ import (
 // the Go edition needs no images folder — just the exe.
 
 type Action struct {
+	PageID     int    `json:"pageId,omitempty"`
 	Type       string `json:"type"`
 	Preset     *int   `json:"preset,omitempty"`
 	PanSpeed   *int   `json:"panSpeed,omitempty"`
@@ -743,6 +744,10 @@ func MigrateSwitcher(sw Switcher) Switcher {
 }
 
 type Settings struct {
+	// Buttons always holds the live layout, including for legacy clients.
+	ActivePage   int          `json:"activePage"`
+	DeckPages    []DeckPage   `json:"deckPages,omitempty"`
+	LastPageID   int          `json:"lastPageId,omitempty"`
 	Port         int          `json:"port"`
 	DeckModel    string       `json:"deckModel"`
 	Brightness   int          `json:"brightness"`
@@ -811,6 +816,7 @@ type Settings struct {
 // a backup and to reject null sections (see POST /api/import). Keep
 // it in step with the struct: a new settings field belongs here too.
 var KnownSettingsKeys = []string{
+	"activePage", "deckPages", "lastPageId",
 	"port", "deckModel", "brightness", "camera", "serialDevice",
 	"switcher", "dials", "strip", "buttons", "startupPreset",
 	"allowNetworkAccess", "startOnLogin", "numPad",
