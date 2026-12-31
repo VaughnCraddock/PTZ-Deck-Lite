@@ -241,6 +241,7 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// v2.1.0: the ATEM switcher supervisor (connects when switcher
 	// control is enabled and an address is set) and its periodic
 	// real connection test for the dashboard's switcher card.
+	startLighting()
 	configureAtem()
 	if switcherConfigured(settings.Switcher) {
 		logf("[app] Switcher: ATEM control enabled — target %s", atemTargetAddress(settings.Switcher))
@@ -327,6 +328,7 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 	// any stick drive it had running.
 	relayProd.StopAll("app shutdown")
 	syncUSBPreview(true)
+	lighting.Close()
 	shutdownWebServer()
 	// Single instance: remove this run's instance file BEFORE the
 	// deferred guard Release runs, so a waiting second copy never

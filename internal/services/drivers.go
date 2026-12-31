@@ -123,6 +123,9 @@ func runCameraAction(cam models.Camera, a *models.Action, phase string, ctx *act
 		// they drive the PC the app runs on.
 		return runMacroAction(a, phase)
 	}
+	if a != nil && strings.HasPrefix(a.Type, "lutron-") {
+		return runLight(a, phase)
+	}
 	if a != nil && strings.HasPrefix(a.Type, "atem-") {
 		// Switcher buttons bypass the camera as well (atem.go): any
 		// button can be a camera button or a switcher button, mixed

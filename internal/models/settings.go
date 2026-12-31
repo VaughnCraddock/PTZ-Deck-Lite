@@ -25,6 +25,7 @@ import (
 // the Go edition needs no images folder — just the exe.
 
 type Action struct {
+	LutronZone string `json:"lutronZone,omitempty"`
 	Type       string `json:"type"`
 	Preset     *int   `json:"preset,omitempty"`
 	PanSpeed   *int   `json:"panSpeed,omitempty"`

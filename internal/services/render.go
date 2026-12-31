@@ -302,7 +302,7 @@ func renderButtonTally(b *models.Button, size int, highlighted bool, tally int) 
 // renderButton when no switcher is live, so existing buttons render
 // exactly as before.
 func renderKeyImage(b *models.Button, size int, highlighted bool) *image.NRGBA {
-	return renderButtonTally(b, size, highlighted, buttonTally(b))
+	return renderButtonTally(lightButton(b), size, highlighted, buttonTally(b))
 }
 
 func renderKeyPNG(b *models.Button, size int, highlighted bool) []byte {

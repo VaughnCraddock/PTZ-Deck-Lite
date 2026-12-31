@@ -21,7 +21,12 @@ func TestEmbeddedEditor(t *testing.T) {
 	page := get("/")
 	component := strings.Index(page, `src="components/number-pad.js"`)
 	serial := strings.Index(page, `src="components/serial-command.js"`)
+	picker := strings.Index(page, `src="components/camera-picker.js"`)
 	app := strings.Index(page, `src="app.js"`)
+	if picker < 0 || app < picker || !strings.Contains(page, `id="camPreviewDevice"`) {
+		t.Fatal("editor must load the camera picker and independent USB preview selector")
+	}
+	get("/components/camera-picker.js")
 	if component < 0 || app < component {
 		t.Fatal("editor must load the number-pad component before app.js")
 	}
