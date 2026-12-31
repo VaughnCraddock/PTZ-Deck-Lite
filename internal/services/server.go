@@ -628,12 +628,13 @@ func (controller) SaveSettings(w http.ResponseWriter, r *http.Request) {
 		next.DeckModel = "original"
 	}
 	stateMu.Lock()
-	if next.ActivePage != settings.ActivePage {
+	if next.ActivePage != settings.ActivePage || next.LayoutRevision != settings.LayoutRevision {
 		stateMu.Unlock()
 		api.WriteJSON(w, 409, map[string]any{"ok": false, "error": "Page changed. Reopen the intended page before saving."})
 		return
 	}
 	next.DeckPages, next.LastPageID = settings.DeckPages, settings.LastPageID
+	next.Favorites = settings.Favorites
 	// The editor saves dial assignments independently. Older clients may
 	// still explicitly send these fields as part of a full settings save.
 	if body.SerialDevice == nil {
@@ -1174,7 +1175,13 @@ func (controller) Windows(w http.ResponseWriter, r *http.Request) {
 	api.WriteJSON(w, 200, map[string]any{"ok": true, "windows": platListWindows()})
 }
 
-func (controller) ExportSettings() *models.Settings { return settings }
+// Serialize the complete settings under the lock, including inactive pages
+// and artwork. The editor's smaller page summary is not a backup.
+func (controller) ExportSettings() ([]byte, error) {
+	stateMu.Lock()
+	defer stateMu.Unlock()
+	return json.MarshalIndent(settings, "", "  ")
+}
 
 func (controller) RestoreSettings(raw []byte) error {
 	next := store.Parse(raw)

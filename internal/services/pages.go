@@ -27,6 +27,7 @@ func editorPageSettings() *models.Settings {
 	stateMu.Lock()
 	defer stateMu.Unlock()
 	s := *settings
+	s.Favorites = nil
 	s.DeckPages = s.PageList()
 	return &s
 }
@@ -127,9 +128,13 @@ func (controller) Pages(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s := editorPageSettings()
-	result := map[string]any{"ok": true, "activePage": s.ActivePage, "pages": s.DeckPages}
+	result := map[string]any{"ok": true, "activePage": s.ActivePage, "pages": s.DeckPages, "layoutRevision": s.LayoutRevision}
 	if r.URL.Query().Get("summary") != "1" {
 		result["buttons"] = s.Buttons
+		if r.URL.Query().Get("layout") == "1" {
+			result["deckModel"], result["brightness"] = s.DeckModel, s.Brightness
+			result["dials"], result["strip"] = s.Dials, s.Strip
+		}
 	}
 	api.WriteJSON(w, 200, result)
 }

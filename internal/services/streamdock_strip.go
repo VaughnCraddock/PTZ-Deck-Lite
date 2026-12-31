@@ -44,7 +44,7 @@ func writeN4Strip(tr hidTransport, layout *sdLayout, s *models.Settings, video i
 			}
 			if video == nil {
 				switch p.Kind {
-				case "clock", "program", "preview", "status", "zoom":
+				case "clock", "date", "page", "program", "preview", "status", "zoom":
 				default:
 					continue
 				}
@@ -115,6 +115,13 @@ func renderN4Panel(p models.N4Panel, w int, video image.Image, rotation int, s *
 		value = "Image unavailable"
 	case "clock":
 		value = time.Now().Format("15:04")
+	case "date":
+		value = time.Now().Format("Mon Jan 2")
+	case "page":
+		title, value = "PAGE", "Home"
+		if i := s.PageIndex(s.ActivePage); i >= 0 {
+			value = s.DeckPages[i].Name
+		}
 	case "zoom":
 		title, value = "ZOOM SPEED", fmt.Sprint(moveSpeedSnapshot()["zoom"])
 	case "status":

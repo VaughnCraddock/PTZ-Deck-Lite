@@ -534,16 +534,8 @@ func (d *streamDockT) handleReport(rep []byte) {
 // synthesized back to back, like Companion synthesizes them.
 func (d *streamDockT) handleSynth(layout *sdLayout, code byte) {
 	if idx, isKey := layout.KeyByCode[code]; isKey {
-		if zone := idx - layout.LCDCount; zone >= 0 && zone < models.DialCount && d.hasStripDisplay() {
-			stateMu.Lock()
-			tap := settings.Strip.N4.Sections[zone].Tap
-			stateMu.Unlock()
-			if tap != "" && tap != "key" {
-				if tap != models.StripUnused && d.onDial != nil {
-					d.onDial(dialEvent{Kind: dialEvLCDShort, X: zone*stripSegW + stripSegW/2, Y: 50, TapAction: tap})
-				}
-				return
-			}
+		if d.runN4Control(idx-layout.LCDCount, false) {
+			return
 		}
 		if d.onKey != nil {
 			d.onKey(idx, "down")
@@ -552,9 +544,69 @@ func (d *streamDockT) handleSynth(layout *sdLayout, code byte) {
 		return
 	}
 	if dial, isPush := layout.PushByCode[code]; isPush && d.onDial != nil {
+		if d.runN4Control(dial, true) {
+			return
+		}
 		d.onDial(dialEvent{Kind: dialEvPress, Dial: dial, Pressed: true})
 		d.onDial(dialEvent{Kind: dialEvPress, Dial: dial, Pressed: false})
 	}
+}
+
+// Return false for the original soft key or dial press path. A custom
+// push still stops the dial's motion, even if its only action is "unused".
+func (d *streamDockT) runN4Control(zone int, push bool) bool {
+	if zone < 0 || zone >= models.DialCount || !d.hasStripDisplay() {
+		return false
+	}
+	stateMu.Lock()
+	s := settings
+	panel := s.Strip.N4.Sections[zone]
+	page, cam := s.ActivePage, s.Camera
+	ctx := actionCtx{serialDevice: s.SerialDevice, switcher: s.Switcher}
+	stateMu.Unlock()
+
+	raw := panel.Tap
+	if push {
+		raw = panel.Push
+		if raw == "" || raw == models.StripPressDial {
+			return false
+		}
+		d.onDial(dialEvent{Kind: dialEvStop, Dial: zone})
+	} else if raw == "" || raw == "key" {
+		return false
+	}
+	kind, n, valid := models.ParseN4Action(raw)
+	if !valid {
+		return true
+	}
+	switch kind {
+	case models.StripUnused:
+		return true
+	case models.StripStopAll, models.StripPressDial:
+		if d.onDial != nil {
+			d.onDial(dialEvent{Kind: dialEvLCDShort, X: zone*stripSegW + stripSegW/2, Y: 50, TapAction: kind})
+		}
+	case "button":
+		source := fmt.Sprintf("n4 section %d push=%t", zone+1, push)
+		handlePageKey(n-1, "down", source, &page)
+		handleKey(n-1, "up", source)
+	case "page-next", "page-prev", "page-go":
+		if err := changePage(pageRequest{Op: kind, From: page}); err != nil {
+			logf("[n4] %v", err)
+		}
+	default:
+		a := &models.Action{Type: kind}
+		switch kind {
+		case "preset-recall":
+			a.Preset = &n
+		case "atem-program", "atem-preview":
+			a.AtemInput = &n
+		}
+		if result := runCameraAction(cam, a, "down", &ctx); !result.OK {
+			logf("[n4] %s failed: %s", raw, result.Error)
+		}
+	}
+	return true
 }
 
 type sdKeyFeedback struct {

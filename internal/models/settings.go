@@ -296,8 +296,16 @@ func ValidStripAction(a string) bool {
 	return false
 }
 
-// StripGestures holds the user's assignments for Stream Deck +
-// strip touches. All four start unassigned.
+func ValidSwipeAction(a string) bool {
+	switch a {
+	case StripUnused, StripStopAll, StripFineAll, "page-next", "page-prev", "page-go":
+		return true
+	}
+	return false
+}
+
+// StripGestures holds strip assignments. The N4 and Stream Deck +
+// share swipe actions. All four gestures start unassigned.
 type StripGestures struct {
 	N4            N4Layout `json:"n4"`
 	Video         bool     `json:"video,omitempty"`
@@ -329,10 +337,10 @@ func MigrateStripGestures(g StripGestures) StripGestures {
 	if ValidStripAction(g.LongPress) && g.LongPress != StripFineAll {
 		d.LongPress = g.LongPress
 	}
-	if ValidStripAction(g.SwipeLeft) && g.SwipeLeft != StripPressDial {
+	if ValidSwipeAction(g.SwipeLeft) {
 		d.SwipeLeft = g.SwipeLeft
 	}
-	if ValidStripAction(g.SwipeRight) && g.SwipeRight != StripPressDial {
+	if ValidSwipeAction(g.SwipeRight) {
 		d.SwipeRight = g.SwipeRight
 	}
 	return d
@@ -744,6 +752,8 @@ func MigrateSwitcher(sw Switcher) Switcher {
 }
 
 type Settings struct {
+	Favorites      []DeckFavorite `json:"favorites,omitempty"`
+	LayoutRevision uint64         `json:"layoutRevision,omitempty"`
 	// Buttons always holds the live layout, including for legacy clients.
 	ActivePage   int          `json:"activePage"`
 	DeckPages    []DeckPage   `json:"deckPages,omitempty"`
@@ -816,6 +826,7 @@ type Settings struct {
 // a backup and to reject null sections (see POST /api/import). Keep
 // it in step with the struct: a new settings field belongs here too.
 var KnownSettingsKeys = []string{
+	"favorites", "layoutRevision",
 	"activePage", "deckPages", "lastPageId",
 	"port", "deckModel", "brightness", "camera", "serialDevice",
 	"switcher", "dials", "strip", "buttons", "startupPreset",

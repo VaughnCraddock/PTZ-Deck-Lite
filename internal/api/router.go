@@ -6,7 +6,6 @@ import (
 
 	"ptzdecklite/assets"
 	"ptzdecklite/frontend"
-	"ptzdecklite/internal/models"
 )
 
 // Controller handles requests that use the running application's state.
@@ -19,6 +18,7 @@ type Controller interface {
 	QRCode(http.ResponseWriter, *http.Request)
 	SaveSettings(http.ResponseWriter, *http.Request)
 	Pages(http.ResponseWriter, *http.Request)
+	Favorites(http.ResponseWriter, *http.Request)
 	DialAssignment(http.ResponseWriter, *http.Request)
 	Camera(http.ResponseWriter, *http.Request)
 	SerialDevice(http.ResponseWriter, *http.Request)
@@ -46,7 +46,7 @@ type Controller interface {
 	Upload(http.ResponseWriter, *http.Request)
 	Displays(http.ResponseWriter, *http.Request)
 	Windows(http.ResponseWriter, *http.Request)
-	ExportSettings() *models.Settings
+	ExportSettings() ([]byte, error)
 	RestoreSettings([]byte) error
 	InternalQuit(http.ResponseWriter, *http.Request)
 	OpenSettingsFolder(http.ResponseWriter, *http.Request)
@@ -71,6 +71,8 @@ func NewRouter(h Controller) http.Handler {
 	mux.HandleFunc("POST /api/settings", h.SaveSettings)
 	mux.HandleFunc("POST /api/pages", h.Pages)
 	mux.HandleFunc("GET /api/pages", h.Pages)
+	mux.HandleFunc("GET /api/favorites", h.Favorites)
+	mux.HandleFunc("POST /api/favorites", h.Favorites)
 	mux.HandleFunc("POST /api/dials/{control}", h.DialAssignment)
 	mux.HandleFunc("POST /api/camera", h.Camera)
 	mux.HandleFunc("POST /api/serial-device", h.SerialDevice)
@@ -120,7 +122,12 @@ func NewRouter(h Controller) http.Handler {
 		WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "Export is POST-only"})
 	})
 	mux.HandleFunc("POST /api/export", func(w http.ResponseWriter, r *http.Request) {
-		exportSettings(w, h.ExportSettings())
+		body, err := h.ExportSettings()
+		if err != nil {
+			WriteJSON(w, 500, map[string]any{"ok": false, "error": "Could not create settings backup"})
+			return
+		}
+		exportSettings(w, body)
 	})
 	mux.HandleFunc("GET /api/import", func(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "Import is POST-only"})

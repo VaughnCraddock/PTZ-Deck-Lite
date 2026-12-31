@@ -107,7 +107,17 @@ function renderPageBars() {
 }
 
 function acceptPage(data) {
-  const changed = settings.activePage !== data.activePage;
+  const recalled = data.deckModel && (data.layoutRevision || 0) !== (settings.layoutRevision || 0);
+  const changed = recalled || settings.activePage !== data.activePage;
+  if (recalled) {
+    for (const key of ['deckModel','layoutRevision','brightness','dials','strip']) settings[key] = data[key];
+    $('deckModel').value = settings.deckModel;
+    $('otherDeck').hidden = true;
+    $('brightness').value = settings.brightness;
+    $('brightnessVal').textContent = settings.brightness + '%';
+    n4Dirty = false;
+    applyDialsToForm();
+  }
   settings.deckPages = data.pages;
   settings.activePage = data.activePage;
   renderPageBars();
@@ -151,8 +161,8 @@ async function pollPage() {
   pageRequestBusy = true;
   try {
     const summary = await api('/api/pages?summary=1');
-    if (summary.activePage !== settings.activePage) {
-      const data = await api('/api/pages');
+    if (summary.activePage !== settings.activePage || (summary.layoutRevision || 0) !== (settings.layoutRevision || 0)) {
+      const data = await api('/api/pages?layout=1');
       if (data.ok) acceptPage(data);
     } else if (JSON.stringify(summary.pages) !== JSON.stringify(pageList())) {
       settings.deckPages = summary.pages;
@@ -189,11 +199,66 @@ function getButton(key) {
   return b;
 }
 
+const pendingSettingsWrites = new Set();
+const settingsEndpoints = new Set(['settings', 'pages', 'favorites', 'camera', 'switcher', 'serial-device',
+  'network-access', 'start-on-login', 'numpad', 'numpad-upload', 'relay', 'universal-deck', 'upload']);
 async function api(path, body, signal) {
   const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal } : { signal };
-  const res = await fetch(path, opt);
-  return res.json();
+  const request = fetch(path, opt).then(res => res.json());
+  if (!body || !settingsEndpoints.has(path.split('/')[2])) return request;
+  pendingSettingsWrites.add(request);
+  try {
+    return await request;
+  } finally {
+    pendingSettingsWrites.delete(request);
+  }
 }
+
+function renderFavorites(data, selectedName = $('favoriteSelect').value) {
+  const select = $('favoriteSelect');
+  const count = data.favorites.length;
+  $('favoriteCount').textContent = count + ' / ' + data.limit;
+  $('favoriteActions').hidden = !count;
+  $('favoriteAdd').disabled = $('favoriteName').disabled = count >= data.limit;
+  select.replaceChildren(...data.favorites.map(f => new Option(
+    f.name + ' · ' + (models[f.model]?.name || f.model) + ' · ' + f.pages + (f.pages === 1 ? ' page' : ' pages'), f.name)));
+  if (data.favorites.some(f => f.name === selectedName)) select.value = selectedName;
+}
+
+async function refreshFavorites() {
+  try { renderFavorites(await api('/api/favorites')); }
+  catch { $('favoriteMessage').textContent = 'Could not load favorites.'; }
+}
+
+async function changeFavorite(op) {
+  const message = $('favoriteMessage');
+  const name = (op === 'add' ? $('favoriteName') : $('favoriteSelect')).value.trim();
+  if (!name) { message.textContent = 'Enter a layout name.'; return; }
+  if (op === 'load' && !confirm('Load “' + name + '”? This replaces the current deck layout and unapplied deck edits. Save the current layout as a favorite first if you want to keep it.')) return;
+  if (op === 'update' && !confirm('Replace “' + name + '” with the current saved layout?')) return;
+  if (op === 'delete' && !confirm('Delete the favorite “' + name + '”? The active layout will stay unchanged.')) return;
+  const req = {op, name, from: settings.activePage || 0, revision: settings.layoutRevision || 0,
+    model: settings.deckModel, brightness: Number($('brightness').value)};
+  $('deckFavorites').inert = true;
+  message.textContent = 'Working…';
+  try {
+    const writes = await Promise.all([dialSave, ...pendingSettingsWrites]);
+    if (writes.some(r => r?.ok === false)) throw new Error('A setting failed to save. Please try again.');
+    if ((op === 'add' || op === 'update') && (n4Dirty || n4Uploads)) throw new Error('Apply or revert your touch bar edits first.');
+    if (op === 'load') releaseAllKeys();
+    const result = await api('/api/favorites', req);
+    if (!result.ok) throw new Error(result.error || 'Favorite request failed.');
+    renderFavorites(result, name);
+    if (op === 'add') $('favoriteName').value = '';
+    if (op === 'load') acceptPage(await api('/api/pages?layout=1'));
+    message.textContent = '“' + name + '” ' + ({add:'saved locally',load:'loaded',update:'updated',delete:'deleted'})[op] + '.';
+  } catch (err) {
+    message.textContent = err.message;
+    await refreshFavorites();
+  } finally { $('deckFavorites').inert = false; }
+}
+$('favoriteForm').onsubmit = e => { e.preventDefault(); changeFavorite('add'); };
+for (const op of ['Load','Update','Delete']) $('favorite' + op).onclick = () => changeFavorite(op.toLowerCase());
 
 const rotationKeys = new Set();
 let rotationSaving = false;
@@ -629,7 +694,7 @@ function updateDialPanel() {
 const n4Kinds = {
   labels: 'Dial labels', camera: 'Live camera', text: 'Custom text', image: 'Custom image',
   clock: 'Clock', zoom: 'Zoom speed', status: 'Camera test status', program: 'ATEM program',
-  preview: 'ATEM preview', blank: 'Blank'
+  preview: 'ATEM preview', date: 'Date', page: 'Current page', blank: 'Blank'
 };
 let n4Draft, n4Dirty = false, n4Uploads = 0;
 
@@ -648,6 +713,56 @@ function n4Changed() {
   n4Dirty = true;
   $('n4Message').textContent = 'Unsaved changes';
   refreshN4Controls();
+}
+
+function addN4Action(zone, index, push, current, save) {
+  const label = document.createElement('label');
+  label.textContent = push ? 'On dial ' + (index + 1) + ' push' : 'On tap';
+  const select = document.createElement('select');
+  if (!push) select.add(new Option('Use button ' + (11 + index), 'key'));
+  select.add(new Option('Toggle dial ' + (index + 1) + ' fine mode', 'press-dial'));
+  select.add(new Option('Stop all movement', 'stop-all'));
+  select.add(new Option(push ? 'Stop this dial only' : 'Do nothing', 'unused'));
+  function group(name, options) {
+    const g = document.createElement('optgroup');
+    g.label = name;
+    for (const [value, text] of options) g.append(new Option(text, value));
+    select.append(g);
+  }
+  group('Camera', [['preset-recall', 'Recall preset'], ['home', 'Camera home']]);
+  group('ATEM', [['atem-program', 'Set program'], ['atem-preview', 'Set preview'],
+    ['atem-cut', 'Cut'], ['atem-auto', 'Auto transition']]);
+  group('Pages', [['page-next', 'Next page'], ['page-prev', 'Previous page'], ['page-go', 'First page']]);
+  group('Current page', Array.from({length: 10}, (_, i) => ['button:' + (i+1), 'Run button ' + (i+1)]));
+  label.append(select);
+  const parameter = document.createElement('label');
+  const number = document.createElement('input');
+  number.type = 'number';
+  number.min = '1';
+  number.required = true;
+  const limits = {'preset-recall': 255, 'atem-program': 8, 'atem-preview': 8};
+  const saved = current || (push ? 'press-dial' : 'key');
+  const [kind, arg] = saved.split(':');
+  select.value = limits[kind] ? kind : saved;
+  function sync(value) {
+    const max = limits[select.value];
+    parameter.hidden = number.disabled = !max;
+    if (max) {
+      parameter.textContent = max === 255 ? 'Preset (1–255)' : 'ATEM input (1–8)';
+      number.max = String(max);
+      number.value = value;
+      parameter.append(number);
+    }
+  }
+  function update() {
+    if (push && !number.reportValidity()) return;
+    save(select.value + (limits[select.value] ? ':' + number.valueAsNumber : ''));
+  }
+  sync(arg || '1');
+  select.onchange = () => { sync('1'); update(); };
+  if (push) number.onchange = update;
+  else number.oninput = update;
+  zone.append(label, parameter);
 }
 
 function buildN4Zone(panel, index) {
@@ -697,28 +812,25 @@ function buildN4Zone(panel, index) {
     }
   };
   if (!wide) {
-    const label = document.createElement('label');
-    label.textContent = 'On tap';
-    const tap = document.createElement('select');
-    tap.add(new Option('Use button ' + (11+index), 'key'));
-    tap.add(new Option('Do nothing','unused'));
-    tap.add(new Option('Press dial ' + (1+index),'press-dial'));
-    tap.add(new Option('Stop all movement','stop-all'));
-    tap.value = panel.tap || 'key';
-    tap.onchange = () => { panel.tap = tap.value; n4Changed(); };
-    label.append(tap);
-    zone.append(label);
+    addN4Action(zone, index, false, panel.tap, action => {
+      panel.tap = action;
+      n4Changed();
+    });
   }
   sync();
   return zone;
 }
 
-function loadN4Layout() {
+function savedN4Layout() {
   const strip = settings.strip || {};
-  n4Draft = strip.n4?.mode ? structuredClone(strip.n4) : {
+  return strip.n4?.mode ? structuredClone(strip.n4) : {
     mode: strip.video ? 'full' : 'sections', rotation: strip.videoRotation || 0,
     full: {kind:'camera'}, sections: Array.from({length:4}, () => ({kind:'labels'}))
   };
+}
+
+function loadN4Layout() {
+  n4Draft = savedN4Layout();
   $('n4Mode').value = n4Draft.mode;
   $('n4Rotation').value = String(n4Draft.rotation);
   $('n4Wide').replaceChildren(buildN4Zone(n4Draft.full,-1));
@@ -731,6 +843,9 @@ $('n4Mode').onchange = e => { n4Draft.mode = e.target.value; n4Changed(); };
 $('n4Rotation').onchange = e => { n4Draft.rotation = Number(e.target.value); n4Changed(); };
 $('n4Revert').onclick = loadN4Layout;
 $('n4Apply').onclick = () => {
+  for (const input of $('n4Sections').querySelectorAll('input[type=number]')) {
+    if (!input.reportValidity()) return;
+  }
   const layout = structuredClone(n4Draft);
   const msg = $('n4Message');
   for (const p of [...layout.sections, layout.full]) {
@@ -744,6 +859,10 @@ $('n4Apply').onclick = () => {
   msg.textContent = 'Applying…';
   dialSave = dialSave.then(async () => {
     try {
+      // A touch bar draft may predate a separately saved dial push.
+      layout.sections.forEach((section, i) => {
+        section.push = settings.strip.n4?.sections[i].push;
+      });
       const result = await api('/api/dials/n4', { layout });
       if (!result.ok) throw new Error(result.error || 'Save failed');
       settings.strip.n4 = layout;
@@ -758,12 +877,49 @@ $('n4Apply').onclick = () => {
   });
 };
 
+function renderDialPush(index) {
+  const zone = $('dialPush' + index);
+  zone.replaceChildren();
+  addN4Action(zone, index, true, settings.strip?.n4?.sections[index].push, action => {
+    zone.inert = true;
+    dialSave = dialSave.then(async () => {
+      const message = $('dialSaveState');
+      message.textContent = 'Saving dial push…';
+      try {
+        // Use the last saved layout so pending tap and display edits stay local.
+        const layout = savedN4Layout();
+        layout.sections[index].push = action;
+        const result = await api('/api/dials/n4', { layout });
+        if (!result.ok) throw new Error(result.error || 'Save failed');
+        settings.strip.n4 = layout;
+        message.textContent = result.warning || 'Dial push saved.';
+      } catch (err) {
+        renderDialPush(index);
+        message.textContent = 'Could not save dial push. ' + err.message;
+      } finally {
+        zone.inert = false;
+      }
+    });
+  });
+}
+
 function applyDialsToForm() {
   updateDialPanel();
   const dials = settings.dials || [];
   for (let i = 0; i < 4; i++) {
     const sel = $('dialFn' + i);
     if (!sel) continue;
+    if (!$('dialPush' + i)) {
+      const turn = sel.closest('label');
+      const pair = document.createElement('div');
+      pair.className = 'dial-pair';
+      const push = document.createElement('div');
+      push.id = 'dialPush' + i;
+      push.className = 'dial-push n4-only';
+      turn.before(pair);
+      pair.append(turn, push);
+    }
+    renderDialPush(i);
     const d = dials.find(x => x.index === i) || dials[i];
     sel.value = (d && d.function) || 'unused';
     if (![...sel.options].some(o => o.value === sel.value)) sel.value = 'unused';
@@ -775,7 +931,7 @@ function applyDialsToForm() {
 }
 
 $('dialPanel').addEventListener('change', ({ target }) => {
-  if (target.tagName !== 'SELECT') return;
+  if (target.tagName !== 'SELECT' || !target.name) return;
   const action = target.value;
   target.disabled = true;
   dialSave = dialSave.then(async () => {
@@ -786,6 +942,9 @@ $('dialPanel').addEventListener('change', ({ target }) => {
       if (!result.ok) throw new Error(result.error || 'Save failed');
       if (target.name === 'display') settings.strip.video = action === 'camera';
       if (target.name === 'displayRotation') settings.strip.videoRotation = Number(action);
+      if (['swipeLeft', 'swipeRight', 'tap', 'longPress'].includes(target.name)) {
+        settings.strip[target.name] = action;
+      }
       target.dataset.saved = action;
       message.textContent = 'Assignment saved.';
     } catch (err) {
@@ -902,6 +1061,7 @@ async function loadEditorSettings() {
   renderPageBars();
   if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
   editorSettingsLoaded = true;
+  refreshFavorites();
   // v2.4.0: show where the settings file lives (Backup box).
   if (data.settingsPath) { const el = $('settingsPathText'); if (el) el.textContent = data.settingsPath; }
   if ($('deckModel').value !== 'other') $('deckModel').value = settings.deckModel;
@@ -1358,7 +1518,11 @@ $('removeImage').onclick = async () => { currentButton().image = ''; await saveA
 $('exportBtn').onclick = async () => {
   // Export is POST-only now (so the cross-site request guard covers
   // it); fetch the backup and hand it to the browser as a download.
+  $('exportBtn').disabled = true;
   try {
+    const writes = await Promise.all([dialSave, ...pendingSettingsWrites]);
+    if (writes.some(result => result?.ok === false)) throw new Error('A settings change failed. Save it again before exporting.');
+    if ((n4Dirty || n4Uploads) && !confirm('The N4 touch bar has unapplied edits. Export with the last saved layout?')) return;
     const res = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!res.ok) throw new Error('export answered ' + res.status);
     const blob = await res.blob();
@@ -1370,6 +1534,7 @@ $('exportBtn').onclick = async () => {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (e) { alert('Export failed: ' + e.message); }
+  finally { $('exportBtn').disabled = false; }
 };
 $('importFile').onchange = async (e) => {
   const file = e.target.files[0]; if (!file) return;

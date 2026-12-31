@@ -296,6 +296,21 @@
     </div>
     <span id="layoutModel"></span>
   </header>
+  <details id="deckFavorites">
+    <summary>★ Favorite layouts <span id="favoriteCount"></span></summary>
+    <p class="note">Save up to 10 layouts on this PC across Stream Deck and VSD devices. Each favorite keeps the model, brightness, all saved pages, artwork, macros, dials and touch bar. Apply button and touch bar edits first.</p>
+    <form id="favoriteForm">
+      <input id="favoriteName" aria-label="New favorite name" placeholder="Layout name" maxlength="40" required>
+      <button type="submit" id="favoriteAdd">Save current as favorite</button>
+    </form>
+    <div id="favoriteActions" hidden>
+      <select id="favoriteSelect" aria-label="Saved layout"></select>
+      <button type="button" id="favoriteLoad">Load</button>
+      <button type="button" id="favoriteUpdate">Update</button>
+      <button type="button" id="favoriteDelete">Delete</button>
+    </div>
+    <span id="favoriteMessage" role="status"></span>
+  </details>
   <div class="page-manager">
     <div id="editPages" class="deck-pages"></div>
     <button type="button" id="addPage">+ Add page</button>
@@ -495,7 +510,9 @@
 </fieldset>
 
 <details id="n4Editor" hidden>
-  <summary>Touch Bar Layout <span id="n4Summary"></span></summary>
+  <summary>N4 Touch Bar <span id="n4Summary"></span></summary>
+  <p class="note">Each section keeps its own tap action, even with a full-width display.
+  Choose Run button to use that button’s action or macro on the current page.</p>
   <div class="n4-toolbar">
     <label>Layout <select id="n4Mode"><option value="sections">Four sections</option><option value="full">Full width</option></select></label>
     <label id="n4RotationLabel">Camera rotation <select id="n4Rotation"><option value="0">Original</option><option value="90">90° clockwise</option><option value="180">180°</option><option value="270">90° counterclockwise</option></select></label>
@@ -503,7 +520,7 @@
   <div id="n4Wide"></div>
   <div id="n4Sections"></div>
   <div class="n4-toolbar">
-    <button type="button" id="n4Apply">Apply layout</button>
+    <button type="button" id="n4Apply">Apply layout and taps</button>
     <button type="button" id="n4Revert">Revert edits</button>
     <span role="status" id="n4Message"></span>
   </div>
@@ -512,6 +529,7 @@
   <legend>Dial controls (optional)</legend>
   <section class="dial-group" aria-labelledby="dialAssignmentsTitle">
   <h3 id="dialAssignmentsTitle">Dial assignments</h3>
+  <p class="n4-only note">Each push stops that dial’s motion before running its action. Run button follows the current page.</p>
   <label><span class="dial-label"><span class="dial-icon" aria-hidden="true"></span>Dial 1</span>
     <select id="dialFn0" name="0">
       <option value="unused">Not set — dial does nothing</option>
@@ -577,6 +595,9 @@
   <label>Strip swipe left
     <select id="stripSwipeLeft" name="swipeLeft">
       <option value="unused">Not set — swipe does nothing</option>
+      <option value="page-next">Next page</option>
+      <option value="page-prev">Previous page</option>
+      <option value="page-go">First page</option>
       <option value="stop-all">Stop everything (camera + stand)</option>
       <option value="fine-all">Switch fine mode on/off for all dials</option>
     </select>
@@ -584,16 +605,19 @@
   <label>Strip swipe right
     <select id="stripSwipeRight" name="swipeRight">
       <option value="unused">Not set — swipe does nothing</option>
+      <option value="page-next">Next page</option>
+      <option value="page-prev">Previous page</option>
+      <option value="page-go">First page</option>
       <option value="stop-all">Stop everything (camera + stand)</option>
       <option value="fine-all">Switch fine mode on/off for all dials</option>
     </select>
   </label>
   </section>
   <p id="dialSaveState" role="status"></p>
-  <p class="note">Dial and touch strip assignments apply as soon as you select them.
+  <p class="note">Assignments in this panel apply as soon as you select them.
   Turning a dial moves the camera (or raises/lowers the podium
   stand) for as long as you keep turning, faster when you turn faster; the camera stops by itself a moment
-  after you stop turning. Pressing a dial stops it at once and switches that dial between normal and
+  after you stop turning. By default, pressing a dial stops it at once and switches that dial between normal and
   <b>fine</b> (slow, precise) movement.</p>
 </fieldset>
 </section>
@@ -607,6 +631,7 @@
 
 <fieldset>
   <legend>Backup</legend>
+  <p class="note">Export includes all saved settings and favorite layouts, every page, button artwork, macros, dial turns and pushes, touch bar layouts, taps and swipes. Apply any edits before exporting. Keep the file private because it can contain camera passwords.</p>
   <button id="exportBtn">Export backup</button>
   <label>Import backup <input id="importFile" type="file" accept=".json"></label>
   <p class="note">Settings file: <span id="settingsPathText">…</span></p>

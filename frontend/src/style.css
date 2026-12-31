@@ -10,6 +10,13 @@ body { font-family: Arial, sans-serif; margin: 20px; max-width: 980px; }
 .button-workspace #addPage, .button-workspace #confirmPage { background: #195889; color: white; }
 #deletePage { color: #992831; }
 #pageMessage { font-size: 14px; }
+#deckFavorites { background: white; padding: 12px var(--gutter); border-bottom: 1px solid #cbdae4; }
+#deckFavorites summary { cursor: pointer; font-weight: 700; color: #203854; }
+#favoriteCount, #favoriteMessage { font-size: 14px; font-weight: 400; color: #526782; }
+#favoriteForm, #favoriteActions:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+#deckFavorites :is(input,select) { min-width: 0; max-width: 100%; }
+#deckFavorites :is(#favoriteAdd,#favoriteLoad) { background: #195889; color: white; }
+#deckFavorites #favoriteDelete { color: #992831; }
 fieldset { margin: 14px 0; }
 #otherDeck { margin: 14px 0; padding: 12px 16px; border: 1px solid #cbd8e6; border-radius: 8px; }
 #otherDeck summary { cursor: pointer; font-weight: 600; }
@@ -154,6 +161,14 @@ table td { padding: 3px 8px 3px 0; vertical-align: top; }
   gap: 4px; margin: 0; font-size: 13px; font-weight: 600;
 }
 .button-workspace #dialPanel select { min-width: 0; width: 100%; }
+#dialPanel:not(.n4-mode) .n4-only, #dialPanel .dial-push [hidden] { display: none; }
+#dialPanel.n4-mode .dial-label::after { content: "turn"; }
+#dialPanel.n4-mode .dial-pair { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,180px),1fr)); gap: 8px; }
+#dialPanel.n4-mode .dial-pair + .dial-pair { border-top: 1px solid #dce6ec; padding-top: 9px; }
+#dialPanel .dial-push { min-width: 0; }
+#dialPanel .dial-push input { width: 100%; box-sizing: border-box; }
+#dialPanel .dial-push label + label { margin-top: 6px; }
+#dialPanel .n4-only.note { margin: 0; }
 .button-workspace #dialPanel > p { grid-column: 1 / -1; margin: 0; }
 #n4Editor { border: 1px solid #cbd8e6; border-radius: 10px; padding: 0 14px; margin: 12px var(--gutter); color: #203854; background: white; }
 #n4Editor summary { padding: 12px 0; font-weight: 700; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
