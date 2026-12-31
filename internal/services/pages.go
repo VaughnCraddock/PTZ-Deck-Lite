@@ -12,10 +12,13 @@ import (
 )
 
 type pageRequest struct {
-	Op   string `json:"op"`
-	From int    `json:"from"`
-	ID   int    `json:"id"`
-	Name string `json:"name"`
+	Op       string `json:"op"`
+	From     int    `json:"from"`
+	ID       int    `json:"id"`
+	Name     string `json:"name"`
+	Keys     []int  `json:"keys"`
+	Model    string `json:"model"`
+	Revision uint64 `json:"revision"`
 }
 
 // Serialize page changes through the final hardware repaint. Never hold
@@ -33,6 +36,11 @@ func editorPageSettings() *models.Settings {
 }
 
 func changePage(req pageRequest) error {
+	_, err := applyPageChange(req)
+	return err
+}
+
+func applyPageChange(req pageRequest) (string, error) {
 	pageMu.Lock()
 	defer pageMu.Unlock()
 	stateMu.Lock()
@@ -51,12 +59,20 @@ func changePage(req pageRequest) error {
 	}
 	stateMu.Unlock()
 	if err != nil {
-		return err
+		return "", err
 	}
 	logf("[pages] Active page: %d", next.ActivePage)
-	deck.repaint(&next, -1)
-	streamDock.repaint(&next, -1)
-	return nil
+	elgato := deck.repaint(&next, -1)
+	vsd := streamDock.repaint(&next, -1)
+	for _, result := range []map[string]any{elgato, vsd} {
+		if result["ok"] != true && result["simulation"] != true {
+			return "Saved, but the deck did not refresh. Try Repaint deck now.", nil
+		}
+	}
+	if elgato["simulation"] == true && vsd["simulation"] == true {
+		return "Saved locally. No deck connected.", nil
+	}
+	return "", nil
 }
 
 func editPages(s *models.Settings, req pageRequest) error {
@@ -85,6 +101,37 @@ func editPages(s *models.Settings, req pageRequest) error {
 		return nil
 	}
 	switch req.Op {
+	case "swap":
+		model, ok := models.EditorModels[req.Model]
+		if !ok || len(req.Keys) != 2 || req.Keys[0] == req.Keys[1] {
+			return fmt.Errorf("Choose two different keys.")
+		}
+		if req.Revision != s.LayoutRevision {
+			return fmt.Errorf("The layout changed. Please try again.")
+		}
+		for _, key := range req.Keys {
+			if key < 0 || key >= model.KeyCount {
+				return fmt.Errorf("Key outside the selected layout.")
+			}
+		}
+		// Keep sparse layouts sparse. Copy only the affected button records
+		// so a failed disk write cannot move keys in the live settings.
+		a, b := req.Keys[0], req.Keys[1]
+		buttons := append([]*models.Button(nil), s.Buttons...)
+		for i, button := range buttons {
+			if button == nil || (button.Key != a && button.Key != b) {
+				continue
+			}
+			moved := *button
+			moved.Key = b
+			if button.Key == b {
+				moved.Key = a
+			}
+			buttons[i] = &moved
+		}
+		s.Buttons = buttons
+		s.LayoutRevision++
+		return nil
 	case "page-next":
 		i = (i + 1) % len(s.DeckPages)
 	case "page-prev":
@@ -116,19 +163,25 @@ func editPages(s *models.Settings, req pageRequest) error {
 }
 
 func (controller) Pages(w http.ResponseWriter, r *http.Request) {
+	var warning string
 	if r.Method == http.MethodPost {
 		var req pageRequest
 		if json.Unmarshal(api.ReadBody(r), &req) != nil {
 			api.WriteJSON(w, 400, map[string]any{"error": "Invalid page request."})
 			return
 		}
-		if err := changePage(req); err != nil {
+		var err error
+		warning, err = applyPageChange(req)
+		if err != nil {
 			api.WriteJSON(w, 400, map[string]any{"error": err.Error()})
 			return
 		}
 	}
 	s := editorPageSettings()
 	result := map[string]any{"ok": true, "activePage": s.ActivePage, "pages": s.DeckPages, "layoutRevision": s.LayoutRevision}
+	if warning != "" {
+		result["warning"] = warning
+	}
 	if r.URL.Query().Get("summary") != "1" {
 		result["buttons"] = s.Buttons
 		if r.URL.Query().Get("layout") == "1" {

@@ -284,6 +284,7 @@ function canRotate(button) {
 }
 
 $('multiRotate').onchange = () => {
+  resetMove();
   rotationKeys.clear();
   renderGrid();
 };
@@ -310,7 +311,121 @@ async function rotateSelected(delta) {
 $('rotateLeft').onclick = () => rotateSelected(-90);
 $('rotateRight').onclick = () => rotateSelected(90);
 
+let moveSource = null;
+const keyGrid = $('grid');
+function resetMove() {
+  moveSource = null;
+  $('moveKeys').setAttribute('aria-pressed','false');
+  $('moveKeys').textContent = 'Move buttons';
+  $('moveStatus').textContent = '';
+  keyGrid.classList.remove('moving');
+  $('movingKeyPreview')?.remove();
+  keyGrid.querySelectorAll('.move-source,.move-target').forEach(el => el.classList.remove('move-source','move-target'));
+}
+$('moveKeys').onclick = () => {
+  if ($('moveKeys').getAttribute('aria-pressed') === 'true') return resetMove();
+  if ($('multiRotate').checked) {
+    $('multiRotate').checked = false;
+    $('multiRotate').onchange();
+  }
+  $('moveKeys').setAttribute('aria-pressed','true');
+  $('moveKeys').textContent = 'Cancel move';
+  $('moveStatus').textContent = 'Choose the first button, then its destination.';
+};
+
+async function swapKeys(a, b) {
+  resetMove();
+  if (a === b) return;
+  const from = settings.activePage || 0, revision = settings.layoutRevision || 0;
+  const model = settings.deckModel;
+  const message = $('moveStatus');
+  const workspace = keyGrid.closest('.button-workspace');
+  workspace.inert = true;
+  keyGrid.setAttribute('aria-busy','true');
+  message.textContent = 'Saving button positions…';
+  try {
+    if (pagePoll) await pagePoll;
+    if (pageRequestBusy || rotationSaving) throw new Error('Wait for the current change to finish, then try again.');
+    pageRequestBusy = true;
+    try {
+      const writes = await Promise.all([dialSave, ...pendingSettingsWrites]);
+      if (writes.some(r => r?.ok === false)) throw new Error('A setting failed to save. Please try again.');
+      const result = await api('/api/pages', {op:'swap', keys:[a,b], from, revision, model});
+      if (!result.ok) throw new Error(result.error || 'Move failed.');
+      if (result.activePage !== from || result.layoutRevision !== revision + 1 || settings.activePage !== from) {
+        acceptPage(await api('/api/pages?layout=1'));
+        return;
+      }
+      settings.layoutRevision = result.layoutRevision;
+      settings.buttons = result.buttons;
+      status.lastPressed = -1;
+      previewVer++;
+      // Keep pending form edits attached to their button without applying them.
+      if (editKind === 'deck') {
+        if (selected === a) selected = b;
+        else if (selected === b) selected = a;
+        $('edKey').textContent = '#' + (selected + 1);
+        $('bPreview').src = '/api/preview/' + selected + '?v=' + previewVer;
+      }
+      renderGrid();
+      renderLiveGrids();
+      message.textContent = result.warning || 'Keys #' + (a+1) + ' and #' + (b+1) + ' saved and sent to the deck.';
+    } finally { pageRequestBusy = false; }
+  } catch (err) {
+    message.textContent = err.message;
+  } finally {
+    workspace.inert = false;
+    keyGrid.removeAttribute('aria-busy');
+  }
+}
+
+// Pointer capture keeps drags inside the editor even when the Windows
+// webview intercepts native image drag and drop.
+function setupKeyMove(cell, key) {
+  let start, target, preview;
+  const destination = e => document.elementFromPoint(e.clientX,e.clientY)?.closest('#grid .layout-key');
+  cell.ondragstart = e => e.preventDefault();
+  cell.onpointerdown = e => {
+    if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || $('moveKeys').getAttribute('aria-pressed') === 'true') return;
+    start = {x:e.clientX, y:e.clientY};
+    cell.setPointerCapture(e.pointerId);
+  };
+  cell.onpointermove = e => {
+    if (!start || !cell.hasPointerCapture(e.pointerId)) return;
+    if (!preview) {
+      if (Math.hypot(e.clientX-start.x, e.clientY-start.y) < 6) return;
+      preview = cell.querySelector('img').cloneNode();
+      preview.id = 'movingKeyPreview';
+      document.body.append(preview);
+      keyGrid.classList.add('moving');
+      cell.classList.add('move-source');
+    }
+    preview.style.transform = 'translate(' + (e.clientX+10) + 'px,' + (e.clientY+10) + 'px)';
+    target?.classList.remove('move-target');
+    target = destination(e);
+    if (target && target !== cell) target.classList.add('move-target');
+  };
+  cell.onlostpointercapture = () => {
+    start = null;
+    if (!preview) return;
+    preview = target = null;
+    resetMove();
+  };
+  cell.onpointerup = e => {
+    start = null;
+    if (!preview) return;
+    const dest = destination(e);
+    preview = target = null;
+    resetMove();
+    cell.addEventListener('click', blockClick, {once:true,capture:true});
+    function blockClick(event) { event.stopImmediatePropagation(); }
+    setTimeout(() => cell.removeEventListener('click',blockClick,true), 0);
+    if (dest && dest !== cell) swapKeys(key, Number(dest.dataset.key));
+  };
+}
+
 function renderGrid() {
+  resetMove();
   const model = models[settings.deckModel];
   const grid = $('grid');
   $('layoutModel').textContent = model.name.split(' (')[0];
@@ -326,6 +441,8 @@ function renderGrid() {
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.className = 'layout-key';
+    cell.dataset.key = k;
+    if (!multi) setupKeyMove(cell, k);
     cell.classList.toggle('last-pressed', status.lastPressed === k);
     cell.setAttribute('aria-pressed', String(multi ? rotationKeys.has(k) : editKind === 'deck' && k === selected));
     const a = b.action;
@@ -337,6 +454,13 @@ function renderGrid() {
       <img src="/api/preview/${k}?v=${previewVer}" alt="">
       <strong>${esc(b.label || 'Blank key')}</strong><span class="key-action">${esc(action)}</span>`;
     cell.onclick = () => {
+      if ($('moveKeys').getAttribute('aria-pressed') === 'true') {
+        if (moveSource !== null) { swapKeys(moveSource,k); return; }
+        moveSource = k;
+        cell.classList.add('move-source');
+        $('moveStatus').textContent = 'Choose where to put key #' + (k+1) + '. Occupied keys swap places.';
+        return;
+      }
       if (multi) {
         if (rotationKeys.has(k)) rotationKeys.delete(k);
         else rotationKeys.add(k);

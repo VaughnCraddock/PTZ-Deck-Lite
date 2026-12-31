@@ -292,7 +292,7 @@
   <header class="layout-heading">
     <div>
       <h2 id="layoutTitle">Button layout</h2>
-      <p>Select a key to edit its appearance and action.</p>
+      <p>Click to edit. Drag to a blank key to move, or onto another button to swap. Changes save automatically.</p>
     </div>
     <span id="layoutModel"></span>
   </header>
@@ -326,6 +326,7 @@
     <span class="note">Pages are shared across decks. Assign a Page action to a key to switch from the hardware.</span>
   </div>
   <div class="rotation-tools">
+    <button type="button" id="moveKeys" aria-pressed="false">Move buttons</button>
     <label><input type="checkbox" id="multiRotate"> Select keys to rotate</label>
     <span id="rotationControls" hidden>
       <label>Rotate <select id="rotationTarget"><option value="imageRotation">Picture</option><option value="videoRotation">Video</option><option value="textRotation">Text and symbol</option></select></label>
@@ -334,6 +335,7 @@
       <span id="rotationCount" role="status"></span>
     </span>
   </div>
+  <p id="moveStatus" role="status"></p>
   <div id="grid" role="group" aria-label="Deck keys"></div>
 
 <fieldset id="editor">
