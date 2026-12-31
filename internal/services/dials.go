@@ -43,6 +43,7 @@ type dialEventKind int
 const (
 	dialEvRotate dialEventKind = iota
 	dialEvPress                // Pressed carries the new state; the engine edges it
+	dialEvStop                 // custom N4 push stops motion without toggling fine mode
 	dialEvLCDShort
 	dialEvLCDLong
 	dialEvLCDSwipe
@@ -358,6 +359,13 @@ func (e *dialEngine) handleEvent(ev dialEvent) {
 	}
 	e.dialMu[ev.Dial].Lock()
 	defer e.dialMu[ev.Dial].Unlock()
+	if ev.Kind == dialEvStop {
+		e.mu.Lock()
+		stops, podium := e.collectStopLocked(ev.Dial)
+		e.mu.Unlock()
+		e.dispatchStops(stops, podium)
+		return
+	}
 	_, dials, _ := e.config()
 	fn := models.DialUnused
 	if ev.Dial < len(dials) {
@@ -470,10 +478,17 @@ func (e *dialEngine) handleGesture(ev dialEvent) {
 			action = gestures.SwipeLeft
 			dirName = "left"
 		}
-		if !models.ValidStripAction(action) {
-			action = models.StripUnused
+		if !models.ValidSwipeAction(action) {
+			return
 		}
 		switch action {
+		case "page-next", "page-prev", "page-go":
+			stateMu.Lock()
+			page := settings.ActivePage
+			stateMu.Unlock()
+			if err := changePage(pageRequest{Op: action, From: page}); err != nil {
+				logf("[dial] Strip swipe %s failed: %v", dirName, err)
+			}
 		case models.StripStopAll:
 			logf("[dial] Strip swipe %s — assigned action: stop all", dirName)
 			e.StopAll("strip swipe " + dirName)

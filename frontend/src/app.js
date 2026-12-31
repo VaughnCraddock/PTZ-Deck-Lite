@@ -3,6 +3,7 @@ let settings = null, models = {}, status = {}, selected = 0, previewVer = 0, cam
 
 const $ = (id) => document.getElementById(id);
 const ACTION_LABEL = {
+  'page-go': 'Go to page', 'page-next': 'Next page', 'page-prev': 'Previous page',
   'none': 'Nothing', 'preset-recall': 'Recall preset', 'preset-save': 'SAVE preset', 'home': 'Home',
   'move-up': 'Move ▲', 'move-down': 'Move ▼', 'move-left': 'Move ◀', 'move-right': 'Move ▶',
   'move-up-left': 'Move ↖', 'move-up-right': 'Move ↗', 'move-down-left': 'Move ↙', 'move-down-right': 'Move ↘',
@@ -48,6 +49,149 @@ const QUICK = [
   { label: '🚀 Start an app', symbol: '🚀', color: '#444444', action: { type: 'app-launch', appPath: '' }, text: 'App' },
 ];
 
+// The controller owns the active page. Never replace camera settings or other
+// unsaved form fields when a hardware key changes the live layout.
+let pageRequestBusy = false, pagePoll = null;
+function pageList() {
+  return settings.deckPages?.length ? settings.deckPages : [{id:0,name:'Home'}];
+}
+function pageOptions() {
+  return pageList().map(p => new Option(p.name, String(p.id)));
+}
+function renderPageBars() {
+  const pages = pageList();
+  const active = settings.activePage || 0;
+  const index = pages.findIndex(p => p.id === active);
+  for (const id of ['editPages','dashGrid','btnGrid']) {
+    const grid = $(id);
+    if (!grid) continue;
+    let bar = grid;
+    if (id !== 'editPages') {
+      bar = $(id+'Pages');
+      if (!bar) {
+        bar = document.createElement('div');
+        bar.id = id+'Pages';
+        bar.className = 'deck-pages';
+        grid.before(bar);
+      }
+      if (pages.length === 1) { bar.replaceChildren(); bar.hidden = true; continue; }
+      bar.hidden = false;
+    }
+    const select = document.createElement('select');
+    select.setAttribute('aria-label','Active deck page');
+    select.append(...pageOptions());
+    select.value = String(active);
+    select.onchange = () => {
+      const to = Number(select.value);
+      select.value = String(active);
+      changePage('page-go',to);
+    };
+    const arrow = (label,op,glyph) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = glyph;
+      button.title = label;
+      button.setAttribute('aria-label',label);
+      button.disabled = pages.length < 2;
+      button.onclick = () => changePage(op);
+      return button;
+    };
+    bar.replaceChildren(arrow('Previous page','page-prev','‹'),select,arrow('Next page','page-next','›'),
+      document.createTextNode((index+1)+' / '+pages.length));
+  }
+  $('deletePage').hidden = active === 0;
+  const target = $('pageTarget');
+  const old = target.value;
+  target.replaceChildren(...pageOptions());
+  if (pages.some(p => String(p.id) === old)) target.value = old;
+}
+
+function acceptPage(data) {
+  const recalled = data.deckModel && (data.layoutRevision || 0) !== (settings.layoutRevision || 0);
+  const changed = recalled || settings.activePage !== data.activePage;
+  if (recalled) {
+    for (const key of ['deckModel','layoutRevision','brightness','dials','strip']) settings[key] = data[key];
+    $('deckModel').value = settings.deckModel;
+    $('otherDeck').hidden = true;
+    $('brightness').value = settings.brightness;
+    $('brightnessVal').textContent = settings.brightness + '%';
+    n4Dirty = false;
+    applyDialsToForm();
+  }
+  settings.deckPages = data.pages;
+  settings.activePage = data.activePage;
+  renderPageBars();
+  if (!changed) return;
+  releaseAllKeys();
+  settings.buttons = data.buttons || [];
+  status.lastPressed = -1;
+  previewVer++;
+  rotationKeys.clear();
+  $('multiRotate').checked = false;
+  $('pageForm').hidden = true;
+  $('pageMessage').textContent = '';
+  selected = 0;
+  editKind = 'deck';
+  renderGrid(); renderEditor(); renderLiveGrids(); renderNumPadGrid();
+}
+
+async function changePage(op,id=0,name='') {
+  const from = settings.activePage || 0;
+  if (pagePoll) await pagePoll;
+  if (pageRequestBusy) return;
+  pageRequestBusy = true;
+  try {
+    const result = await api('/api/pages',{op,id,name,from});
+    if (!result.ok) throw new Error(result.error || 'Could not switch pages.');
+    acceptPage(result);
+    $('pageForm').hidden = true;
+    $('pageMessage').textContent = op === 'add' ? 'Page created. Key 1 returns to the first page.' : '';
+  } catch (error) {
+    $('pageMessage').textContent = error.message;
+    $('dashStatus').textContent = error.message;
+  } finally { pageRequestBusy = false; }
+}
+
+function syncPage() {
+  if (!pagePoll) pagePoll = pollPage().finally(() => { pagePoll = null; });
+  return pagePoll;
+}
+async function pollPage() {
+  if (!settings || pageRequestBusy || document.hidden) return;
+  pageRequestBusy = true;
+  try {
+    const summary = await api('/api/pages?summary=1');
+    if (summary.activePage !== settings.activePage || (summary.layoutRevision || 0) !== (settings.layoutRevision || 0)) {
+      const data = await api('/api/pages?layout=1');
+      if (data.ok) acceptPage(data);
+    } else if (JSON.stringify(summary.pages) !== JSON.stringify(pageList())) {
+      settings.deckPages = summary.pages;
+      renderPageBars();
+    }
+  } catch (error) { console.warn('Deck page sync failed',error); }
+  finally { pageRequestBusy = false; }
+}
+
+function pageForm(op) {
+  const current = pageList().find(p => p.id === settings.activePage);
+  const form = $('pageForm');
+  form.hidden = false;
+  form.dataset.op = op;
+  $('pageName').value = op === 'add' ? 'Page '+(pageList().length+1) : current.name;
+  $('pageName').readOnly = op === 'delete';
+  $('confirmPage').textContent = {add:'Create page',rename:'Save name',delete:'Confirm deletion'}[op];
+  $('pageMessage').textContent = op === 'delete' ? 'This will delete the page and all its macros.' : '';
+  $('pageName').select();
+}
+$('addPage').onclick = () => pageForm('add');
+$('renamePage').onclick = () => pageForm('rename');
+$('deletePage').onclick = () => pageForm('delete');
+$('cancelPage').onclick = () => { $('pageForm').hidden = true; $('pageMessage').textContent = ''; };
+$('pageForm').onsubmit = e => {
+  e.preventDefault();
+  changePage(e.target.dataset.op,0,$('pageName').value);
+};
+
 function getButton(key) {
   let b = settings.buttons.find(x => x.key === key);
   if (!b) { b = { key, label: '', symbol: '', color: '#111111', textColor: '#ffffff', image: '', action: { type: 'none' } }; settings.buttons.push(b); }
@@ -55,11 +199,66 @@ function getButton(key) {
   return b;
 }
 
+const pendingSettingsWrites = new Set();
+const settingsEndpoints = new Set(['settings', 'pages', 'favorites', 'camera', 'switcher', 'serial-device',
+  'network-access', 'start-on-login', 'numpad', 'numpad-upload', 'relay', 'universal-deck', 'upload']);
 async function api(path, body, signal) {
   const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal } : { signal };
-  const res = await fetch(path, opt);
-  return res.json();
+  const request = fetch(path, opt).then(res => res.json());
+  if (!body || !settingsEndpoints.has(path.split('/')[2])) return request;
+  pendingSettingsWrites.add(request);
+  try {
+    return await request;
+  } finally {
+    pendingSettingsWrites.delete(request);
+  }
 }
+
+function renderFavorites(data, selectedName = $('favoriteSelect').value) {
+  const select = $('favoriteSelect');
+  const count = data.favorites.length;
+  $('favoriteCount').textContent = count + ' / ' + data.limit;
+  $('favoriteActions').hidden = !count;
+  $('favoriteAdd').disabled = $('favoriteName').disabled = count >= data.limit;
+  select.replaceChildren(...data.favorites.map(f => new Option(
+    f.name + ' · ' + (models[f.model]?.name || f.model) + ' · ' + f.pages + (f.pages === 1 ? ' page' : ' pages'), f.name)));
+  if (data.favorites.some(f => f.name === selectedName)) select.value = selectedName;
+}
+
+async function refreshFavorites() {
+  try { renderFavorites(await api('/api/favorites')); }
+  catch { $('favoriteMessage').textContent = 'Could not load favorites.'; }
+}
+
+async function changeFavorite(op) {
+  const message = $('favoriteMessage');
+  const name = (op === 'add' ? $('favoriteName') : $('favoriteSelect')).value.trim();
+  if (!name) { message.textContent = 'Enter a layout name.'; return; }
+  if (op === 'load' && !confirm('Load “' + name + '”? This replaces the current deck layout and unapplied deck edits. Save the current layout as a favorite first if you want to keep it.')) return;
+  if (op === 'update' && !confirm('Replace “' + name + '” with the current saved layout?')) return;
+  if (op === 'delete' && !confirm('Delete the favorite “' + name + '”? The active layout will stay unchanged.')) return;
+  const req = {op, name, from: settings.activePage || 0, revision: settings.layoutRevision || 0,
+    model: settings.deckModel, brightness: Number($('brightness').value)};
+  $('deckFavorites').inert = true;
+  message.textContent = 'Working…';
+  try {
+    const writes = await Promise.all([dialSave, ...pendingSettingsWrites]);
+    if (writes.some(r => r?.ok === false)) throw new Error('A setting failed to save. Please try again.');
+    if ((op === 'add' || op === 'update') && (n4Dirty || n4Uploads)) throw new Error('Apply or revert your touch bar edits first.');
+    if (op === 'load') releaseAllKeys();
+    const result = await api('/api/favorites', req);
+    if (!result.ok) throw new Error(result.error || 'Favorite request failed.');
+    renderFavorites(result, name);
+    if (op === 'add') $('favoriteName').value = '';
+    if (op === 'load') acceptPage(await api('/api/pages?layout=1'));
+    message.textContent = '“' + name + '” ' + ({add:'saved locally',load:'loaded',update:'updated',delete:'deleted'})[op] + '.';
+  } catch (err) {
+    message.textContent = err.message;
+    await refreshFavorites();
+  } finally { $('deckFavorites').inert = false; }
+}
+$('favoriteForm').onsubmit = e => { e.preventDefault(); changeFavorite('add'); };
+for (const op of ['Load','Update','Delete']) $('favorite' + op).onclick = () => changeFavorite(op.toLowerCase());
 
 const rotationKeys = new Set();
 let rotationSaving = false;
@@ -85,6 +284,7 @@ function canRotate(button) {
 }
 
 $('multiRotate').onchange = () => {
+  resetMove();
   rotationKeys.clear();
   renderGrid();
 };
@@ -111,7 +311,121 @@ async function rotateSelected(delta) {
 $('rotateLeft').onclick = () => rotateSelected(-90);
 $('rotateRight').onclick = () => rotateSelected(90);
 
+let moveSource = null;
+const keyGrid = $('grid');
+function resetMove() {
+  moveSource = null;
+  $('moveKeys').setAttribute('aria-pressed','false');
+  $('moveKeys').textContent = 'Move buttons';
+  $('moveStatus').textContent = '';
+  keyGrid.classList.remove('moving');
+  $('movingKeyPreview')?.remove();
+  keyGrid.querySelectorAll('.move-source,.move-target').forEach(el => el.classList.remove('move-source','move-target'));
+}
+$('moveKeys').onclick = () => {
+  if ($('moveKeys').getAttribute('aria-pressed') === 'true') return resetMove();
+  if ($('multiRotate').checked) {
+    $('multiRotate').checked = false;
+    $('multiRotate').onchange();
+  }
+  $('moveKeys').setAttribute('aria-pressed','true');
+  $('moveKeys').textContent = 'Cancel move';
+  $('moveStatus').textContent = 'Choose the first button, then its destination.';
+};
+
+async function swapKeys(a, b) {
+  resetMove();
+  if (a === b) return;
+  const from = settings.activePage || 0, revision = settings.layoutRevision || 0;
+  const model = settings.deckModel;
+  const message = $('moveStatus');
+  const workspace = keyGrid.closest('.button-workspace');
+  workspace.inert = true;
+  keyGrid.setAttribute('aria-busy','true');
+  message.textContent = 'Saving button positions…';
+  try {
+    if (pagePoll) await pagePoll;
+    if (pageRequestBusy || rotationSaving) throw new Error('Wait for the current change to finish, then try again.');
+    pageRequestBusy = true;
+    try {
+      const writes = await Promise.all([dialSave, ...pendingSettingsWrites]);
+      if (writes.some(r => r?.ok === false)) throw new Error('A setting failed to save. Please try again.');
+      const result = await api('/api/pages', {op:'swap', keys:[a,b], from, revision, model});
+      if (!result.ok) throw new Error(result.error || 'Move failed.');
+      if (result.activePage !== from || result.layoutRevision !== revision + 1 || settings.activePage !== from) {
+        acceptPage(await api('/api/pages?layout=1'));
+        return;
+      }
+      settings.layoutRevision = result.layoutRevision;
+      settings.buttons = result.buttons;
+      status.lastPressed = -1;
+      previewVer++;
+      // Keep pending form edits attached to their button without applying them.
+      if (editKind === 'deck') {
+        if (selected === a) selected = b;
+        else if (selected === b) selected = a;
+        $('edKey').textContent = '#' + (selected + 1);
+        $('bPreview').src = '/api/preview/' + selected + '?v=' + previewVer;
+      }
+      renderGrid();
+      renderLiveGrids();
+      message.textContent = result.warning || 'Keys #' + (a+1) + ' and #' + (b+1) + ' saved and sent to the deck.';
+    } finally { pageRequestBusy = false; }
+  } catch (err) {
+    message.textContent = err.message;
+  } finally {
+    workspace.inert = false;
+    keyGrid.removeAttribute('aria-busy');
+  }
+}
+
+// Pointer capture keeps drags inside the editor even when the Windows
+// webview intercepts native image drag and drop.
+function setupKeyMove(cell, key) {
+  let start, target, preview;
+  const destination = e => document.elementFromPoint(e.clientX,e.clientY)?.closest('#grid .layout-key');
+  cell.ondragstart = e => e.preventDefault();
+  cell.onpointerdown = e => {
+    if (e.button !== 0 || !e.isPrimary || e.pointerType === 'touch' || $('moveKeys').getAttribute('aria-pressed') === 'true') return;
+    start = {x:e.clientX, y:e.clientY};
+    cell.setPointerCapture(e.pointerId);
+  };
+  cell.onpointermove = e => {
+    if (!start || !cell.hasPointerCapture(e.pointerId)) return;
+    if (!preview) {
+      if (Math.hypot(e.clientX-start.x, e.clientY-start.y) < 6) return;
+      preview = cell.querySelector('img').cloneNode();
+      preview.id = 'movingKeyPreview';
+      document.body.append(preview);
+      keyGrid.classList.add('moving');
+      cell.classList.add('move-source');
+    }
+    preview.style.transform = 'translate(' + (e.clientX+10) + 'px,' + (e.clientY+10) + 'px)';
+    target?.classList.remove('move-target');
+    target = destination(e);
+    if (target && target !== cell) target.classList.add('move-target');
+  };
+  cell.onlostpointercapture = () => {
+    start = null;
+    if (!preview) return;
+    preview = target = null;
+    resetMove();
+  };
+  cell.onpointerup = e => {
+    start = null;
+    if (!preview) return;
+    const dest = destination(e);
+    preview = target = null;
+    resetMove();
+    cell.addEventListener('click', blockClick, {once:true,capture:true});
+    function blockClick(event) { event.stopImmediatePropagation(); }
+    setTimeout(() => cell.removeEventListener('click',blockClick,true), 0);
+    if (dest && dest !== cell) swapKeys(key, Number(dest.dataset.key));
+  };
+}
+
 function renderGrid() {
+  resetMove();
   const model = models[settings.deckModel];
   const grid = $('grid');
   $('layoutModel').textContent = model.name.split(' (')[0];
@@ -127,6 +441,8 @@ function renderGrid() {
     const cell = document.createElement('button');
     cell.type = 'button';
     cell.className = 'layout-key';
+    cell.dataset.key = k;
+    if (!multi) setupKeyMove(cell, k);
     cell.classList.toggle('last-pressed', status.lastPressed === k);
     cell.setAttribute('aria-pressed', String(multi ? rotationKeys.has(k) : editKind === 'deck' && k === selected));
     const a = b.action;
@@ -138,6 +454,13 @@ function renderGrid() {
       <img src="/api/preview/${k}?v=${previewVer}" alt="">
       <strong>${esc(b.label || 'Blank key')}</strong><span class="key-action">${esc(action)}</span>`;
     cell.onclick = () => {
+      if ($('moveKeys').getAttribute('aria-pressed') === 'true') {
+        if (moveSource !== null) { swapKeys(moveSource,k); return; }
+        moveSource = k;
+        cell.classList.add('move-source');
+        $('moveStatus').textContent = 'Choose where to put key #' + (k+1) + '. Occupied keys swap places.';
+        return;
+      }
       if (multi) {
         if (rotationKeys.has(k)) rotationKeys.delete(k);
         else rotationKeys.add(k);
@@ -169,6 +492,10 @@ function renderEditor() {
   $('imageName').textContent = b.image ? ('Current picture: ' + b.image) : 'No picture — solid color is used';
   $('bPreview').src = editKind === 'numpad' ? `/api/numpad-preview/${padSelected}?v=${previewVer}` : `/api/preview/${selected}?v=${previewVer}`;
   $('bActionType').value = b.action.type || 'none';
+  $('pageTarget').value = String(b.action.pageId || 0);
+  for (const option of $('bActionType').options) {
+    if (option.value.startsWith('page-')) option.disabled = editKind !== 'deck';
+  }
   $('bPreset').value = b.action.preset ?? 1;
   $('bAtemInput').value = b.action.atemInput ?? 1;
   $('bPosPan').value = b.action.posPan ?? 0;
@@ -202,6 +529,7 @@ function renderEditor() {
 
 function camCaps() { return capabilities[settings.camera.type] || capabilities['ptzoptics-http'] || []; }
 function actionAllowed(type) {
+  if (type.startsWith('page-')) return editKind === 'deck';
   const caps = camCaps();
   if (type === 'video-key') return true;
   if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-') || type.startsWith('atem-')) return true;
@@ -224,6 +552,7 @@ function refreshActionOptions() {
 }
 function updateActionRows() {
   const t = $('bActionType').value;
+  $('rowPage').hidden = t !== 'page-go';
   $('videoAngleRow').style.display = t === 'video-key' ? '' : 'none';
   const backgroundColor = $('bColor');
   backgroundColor.hidden = t === 'video-key';
@@ -276,6 +605,10 @@ function applyEditor(saveNow) {
   }
   if (b.action.type.startsWith('atem-')) {
     b.action.atemInput = parseInt($('bAtemInput').value || '1', 10);
+  }
+  if (b.action.type.startsWith('page-')) {
+    if (b.action.type === 'page-go') b.action.pageId = Number($('pageTarget').value);
+    if (!b.label) b.label = b.action.type === 'page-go' ? $('pageTarget').selectedOptions[0].text : ACTION_LABEL[b.action.type];
   }
   if (b.action.type === 'app-launch') {
     b.action.appPath = $('bAppPath').value;
@@ -485,7 +818,7 @@ function updateDialPanel() {
 const n4Kinds = {
   labels: 'Dial labels', camera: 'Live camera', text: 'Custom text', image: 'Custom image',
   clock: 'Clock', zoom: 'Zoom speed', status: 'Camera test status', program: 'ATEM program',
-  preview: 'ATEM preview', blank: 'Blank'
+  preview: 'ATEM preview', date: 'Date', page: 'Current page', blank: 'Blank'
 };
 let n4Draft, n4Dirty = false, n4Uploads = 0;
 
@@ -504,6 +837,56 @@ function n4Changed() {
   n4Dirty = true;
   $('n4Message').textContent = 'Unsaved changes';
   refreshN4Controls();
+}
+
+function addN4Action(zone, index, push, current, save) {
+  const label = document.createElement('label');
+  label.textContent = push ? 'On dial ' + (index + 1) + ' push' : 'On tap';
+  const select = document.createElement('select');
+  if (!push) select.add(new Option('Use button ' + (11 + index), 'key'));
+  select.add(new Option('Toggle dial ' + (index + 1) + ' fine mode', 'press-dial'));
+  select.add(new Option('Stop all movement', 'stop-all'));
+  select.add(new Option(push ? 'Stop this dial only' : 'Do nothing', 'unused'));
+  function group(name, options) {
+    const g = document.createElement('optgroup');
+    g.label = name;
+    for (const [value, text] of options) g.append(new Option(text, value));
+    select.append(g);
+  }
+  group('Camera', [['preset-recall', 'Recall preset'], ['home', 'Camera home']]);
+  group('ATEM', [['atem-program', 'Set program'], ['atem-preview', 'Set preview'],
+    ['atem-cut', 'Cut'], ['atem-auto', 'Auto transition']]);
+  group('Pages', [['page-next', 'Next page'], ['page-prev', 'Previous page'], ['page-go', 'First page']]);
+  group('Current page', Array.from({length: 10}, (_, i) => ['button:' + (i+1), 'Run button ' + (i+1)]));
+  label.append(select);
+  const parameter = document.createElement('label');
+  const number = document.createElement('input');
+  number.type = 'number';
+  number.min = '1';
+  number.required = true;
+  const limits = {'preset-recall': 255, 'atem-program': 8, 'atem-preview': 8};
+  const saved = current || (push ? 'press-dial' : 'key');
+  const [kind, arg] = saved.split(':');
+  select.value = limits[kind] ? kind : saved;
+  function sync(value) {
+    const max = limits[select.value];
+    parameter.hidden = number.disabled = !max;
+    if (max) {
+      parameter.textContent = max === 255 ? 'Preset (1–255)' : 'ATEM input (1–8)';
+      number.max = String(max);
+      number.value = value;
+      parameter.append(number);
+    }
+  }
+  function update() {
+    if (push && !number.reportValidity()) return;
+    save(select.value + (limits[select.value] ? ':' + number.valueAsNumber : ''));
+  }
+  sync(arg || '1');
+  select.onchange = () => { sync('1'); update(); };
+  if (push) number.onchange = update;
+  else number.oninput = update;
+  zone.append(label, parameter);
 }
 
 function buildN4Zone(panel, index) {
@@ -553,28 +936,25 @@ function buildN4Zone(panel, index) {
     }
   };
   if (!wide) {
-    const label = document.createElement('label');
-    label.textContent = 'On tap';
-    const tap = document.createElement('select');
-    tap.add(new Option('Use button ' + (11+index), 'key'));
-    tap.add(new Option('Do nothing','unused'));
-    tap.add(new Option('Press dial ' + (1+index),'press-dial'));
-    tap.add(new Option('Stop all movement','stop-all'));
-    tap.value = panel.tap || 'key';
-    tap.onchange = () => { panel.tap = tap.value; n4Changed(); };
-    label.append(tap);
-    zone.append(label);
+    addN4Action(zone, index, false, panel.tap, action => {
+      panel.tap = action;
+      n4Changed();
+    });
   }
   sync();
   return zone;
 }
 
-function loadN4Layout() {
+function savedN4Layout() {
   const strip = settings.strip || {};
-  n4Draft = strip.n4?.mode ? structuredClone(strip.n4) : {
+  return strip.n4?.mode ? structuredClone(strip.n4) : {
     mode: strip.video ? 'full' : 'sections', rotation: strip.videoRotation || 0,
     full: {kind:'camera'}, sections: Array.from({length:4}, () => ({kind:'labels'}))
   };
+}
+
+function loadN4Layout() {
+  n4Draft = savedN4Layout();
   $('n4Mode').value = n4Draft.mode;
   $('n4Rotation').value = String(n4Draft.rotation);
   $('n4Wide').replaceChildren(buildN4Zone(n4Draft.full,-1));
@@ -587,6 +967,9 @@ $('n4Mode').onchange = e => { n4Draft.mode = e.target.value; n4Changed(); };
 $('n4Rotation').onchange = e => { n4Draft.rotation = Number(e.target.value); n4Changed(); };
 $('n4Revert').onclick = loadN4Layout;
 $('n4Apply').onclick = () => {
+  for (const input of $('n4Sections').querySelectorAll('input[type=number]')) {
+    if (!input.reportValidity()) return;
+  }
   const layout = structuredClone(n4Draft);
   const msg = $('n4Message');
   for (const p of [...layout.sections, layout.full]) {
@@ -600,6 +983,10 @@ $('n4Apply').onclick = () => {
   msg.textContent = 'Applying…';
   dialSave = dialSave.then(async () => {
     try {
+      // A touch bar draft may predate a separately saved dial push.
+      layout.sections.forEach((section, i) => {
+        section.push = settings.strip.n4?.sections[i].push;
+      });
       const result = await api('/api/dials/n4', { layout });
       if (!result.ok) throw new Error(result.error || 'Save failed');
       settings.strip.n4 = layout;
@@ -614,12 +1001,49 @@ $('n4Apply').onclick = () => {
   });
 };
 
+function renderDialPush(index) {
+  const zone = $('dialPush' + index);
+  zone.replaceChildren();
+  addN4Action(zone, index, true, settings.strip?.n4?.sections[index].push, action => {
+    zone.inert = true;
+    dialSave = dialSave.then(async () => {
+      const message = $('dialSaveState');
+      message.textContent = 'Saving dial push…';
+      try {
+        // Use the last saved layout so pending tap and display edits stay local.
+        const layout = savedN4Layout();
+        layout.sections[index].push = action;
+        const result = await api('/api/dials/n4', { layout });
+        if (!result.ok) throw new Error(result.error || 'Save failed');
+        settings.strip.n4 = layout;
+        message.textContent = result.warning || 'Dial push saved.';
+      } catch (err) {
+        renderDialPush(index);
+        message.textContent = 'Could not save dial push. ' + err.message;
+      } finally {
+        zone.inert = false;
+      }
+    });
+  });
+}
+
 function applyDialsToForm() {
   updateDialPanel();
   const dials = settings.dials || [];
   for (let i = 0; i < 4; i++) {
     const sel = $('dialFn' + i);
     if (!sel) continue;
+    if (!$('dialPush' + i)) {
+      const turn = sel.closest('label');
+      const pair = document.createElement('div');
+      pair.className = 'dial-pair';
+      const push = document.createElement('div');
+      push.id = 'dialPush' + i;
+      push.className = 'dial-push n4-only';
+      turn.before(pair);
+      pair.append(turn, push);
+    }
+    renderDialPush(i);
     const d = dials.find(x => x.index === i) || dials[i];
     sel.value = (d && d.function) || 'unused';
     if (![...sel.options].some(o => o.value === sel.value)) sel.value = 'unused';
@@ -631,7 +1055,7 @@ function applyDialsToForm() {
 }
 
 $('dialPanel').addEventListener('change', ({ target }) => {
-  if (target.tagName !== 'SELECT') return;
+  if (target.tagName !== 'SELECT' || !target.name) return;
   const action = target.value;
   target.disabled = true;
   dialSave = dialSave.then(async () => {
@@ -642,6 +1066,9 @@ $('dialPanel').addEventListener('change', ({ target }) => {
       if (!result.ok) throw new Error(result.error || 'Save failed');
       if (target.name === 'display') settings.strip.video = action === 'camera';
       if (target.name === 'displayRotation') settings.strip.videoRotation = Number(action);
+      if (['swipeLeft', 'swipeRight', 'tap', 'longPress'].includes(target.name)) {
+        settings.strip[target.name] = action;
+      }
       target.dataset.saved = action;
       message.textContent = 'Assignment saved.';
     } catch (err) {
@@ -755,8 +1182,10 @@ async function loadEditorSettings() {
   const data = await api('/api/editor-settings');
   if (!data || !data.settings) return false;
   settings = data.settings;
+  renderPageBars();
   if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
   editorSettingsLoaded = true;
+  refreshFavorites();
   // v2.4.0: show where the settings file lives (Backup box).
   if (data.settingsPath) { const el = $('settingsPathText'); if (el) el.textContent = data.settingsPath; }
   if ($('deckModel').value !== 'other') $('deckModel').value = settings.deckModel;
@@ -799,11 +1228,17 @@ async function saveAll() {
   settings.startupPreset = parseInt($('startupPreset').value || '1', 10);
   // Dial and strip selections are persisted individually, including edits
   // from other windows. A general save must preserve those live assignments.
-  const { dials, strip, serialDevice, ...formSettings } = settings;
+  const { dials, strip, serialDevice, deckPages, ...formSettings } = settings;
   const r = await api('/api/settings', formSettings);
+  if (!r.ok) {
+    $('status').textContent = $('edMsg').textContent = 'Save failed: ' + r.error;
+    await syncPage();
+    return false;
+  }
   previewVer++;
   $('status').textContent = r.ok ? 'Saved ✔ — deck repainted.' : ('Save failed: ' + r.error);
   renderGrid(); renderNumPadGrid(); renderEditor(); renderLiveGrids();
+  return true;
 }
 
 async function loadWinLists() {
@@ -956,6 +1391,7 @@ function selectLayout(id) {
 async function refreshStatus() {
   const previousDeck = activeDeck(status);
   status = await api('/api/status');
+  renderDash();
   const d = activeDeck(status);
   if (d.connected && (!previousDeck.connected || previousDeck.modelId !== d.modelId || previousDeck.serial !== d.serial)) {
     if (d.profileId === 'n4') selectLayout('vsd-n4');
@@ -966,12 +1402,12 @@ async function refreshStatus() {
   if (status.cameraType === ($('camType') ? $('camType').value : '')) renderCamPanel();
   updateNumPadState();
   renderStreamDockPanel();
-  renderDash();
 }
 
 async function init() {
   const data = await api('/api/bootstrap');
   settings = data.settings; models = data.models; status = data.status;
+  renderPageBars();
   editorSettingsLoaded = false; // bootstrap is the redacted copy
   if (data.version) {
     const versionLabel = 'v' + data.version;
@@ -1020,6 +1456,8 @@ async function init() {
   loadSubnets();
   renderGrid(); renderEditor(); refreshStatus();
   setInterval(refreshStatus, 5000);
+  setInterval(syncPage, 1000);
+  document.addEventListener('visibilitychange',syncPage);
 }
 
 $('deckModel').onchange = ({ target }) => {
@@ -1040,7 +1478,7 @@ $('bWinAppB').onchange = updateActionRows;
 $('bWinPickA').onchange = () => winPickChanged('A');
 $('bWinPickB').onchange = () => winPickChanged('B');
 $('winRefresh').onclick = () => loadWinLists();
-$('applyBtn').onclick = async () => { await applyEditor(true); $('edMsg').textContent = 'Applied + saved ✔'; };
+$('applyBtn').onclick = async () => { if (await applyEditor(true)) $('edMsg').textContent = 'Applied + saved ✔'; };
 $('saveTop').onclick = saveAll;
 $('repaint').onclick = async () => { await api('/api/repaint', {}); $('status').textContent = 'Deck repainted.'; };
 $('clearBtn').onclick = async () => {
@@ -1049,7 +1487,8 @@ $('clearBtn').onclick = async () => {
   await saveAll();
 };
 $('testBtn').onclick = async () => {
-  await applyEditor(true);
+  const key = selected, page = settings.activePage;
+  if (!await applyEditor(true)) return;
   if (editKind === 'numpad') {
     const r = await api('/api/numpad-test', { index: padSelected });
     // momentary controls also need the UP (stop) half
@@ -1058,9 +1497,13 @@ $('testBtn').onclick = async () => {
     refreshStatus();
     return;
   }
-  const r = await api('/api/test-button', { key: selected });
+  const r = await api('/api/test-button', { key, page });
   // momentary controls also need the UP (stop) half
-  await api('/api/test-button', { key: selected, phase: 'up' });
+  await api('/api/test-button', { key, page, phase: 'up' });
+  if (settings.activePage !== page || getButton(key).action.type.startsWith('page-')) {
+    await syncPage();
+    return;
+  }
   $('edMsg').textContent = r.camera && r.camera.ok ? 'Sent to camera ✔' : ('Camera result: ' + JSON.stringify(r.camera || r));
   refreshStatus();
 };
@@ -1178,16 +1621,19 @@ if ($('depCheckBtn')) $('depCheckBtn').onclick = async () => {
   $('depCheckBtn').disabled = false;
 };
 $('bImageFile').onchange = async (e) => {
+  const page = settings.activePage, button = currentButton();
   const file = e.target.files[0];
   if (!file) return;
   const reader = new FileReader();
   reader.onload = async () => {
+    if (settings.activePage !== page || currentButton() !== button) return;
     const data = String(reader.result).split(',')[1];
     const ext = (file.name.split('.').pop() || 'png').toLowerCase().replace(/[^a-z0-9]/g, '');
     const r = editKind === 'numpad'
       ? await api('/api/numpad-upload', { index: padSelected, ext, data })
-      : await api('/api/upload', { key: selected, ext, data });
-    if (r.ok) { currentButton().image = r.filename; await saveAll(); }
+      : await api('/api/upload', { key: selected, page, ext, data });
+    if (settings.activePage !== page || currentButton() !== button) return;
+    if (r.ok) { button.image = r.filename; button.imageData = data; await saveAll(); }
     else $('edMsg').textContent = 'Upload failed: ' + r.error;
   };
   reader.readAsDataURL(file);
@@ -1196,7 +1642,11 @@ $('removeImage').onclick = async () => { currentButton().image = ''; await saveA
 $('exportBtn').onclick = async () => {
   // Export is POST-only now (so the cross-site request guard covers
   // it); fetch the backup and hand it to the browser as a download.
+  $('exportBtn').disabled = true;
   try {
+    const writes = await Promise.all([dialSave, ...pendingSettingsWrites]);
+    if (writes.some(result => result?.ok === false)) throw new Error('A settings change failed. Save it again before exporting.');
+    if ((n4Dirty || n4Uploads) && !confirm('The N4 touch bar has unapplied edits. Export with the last saved layout?')) return;
     const res = await fetch('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
     if (!res.ok) throw new Error('export answered ' + res.status);
     const blob = await res.blob();
@@ -1208,6 +1658,7 @@ $('exportBtn').onclick = async () => {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   } catch (e) { alert('Export failed: ' + e.message); }
+  finally { $('exportBtn').disabled = false; }
 };
 $('importFile').onchange = async (e) => {
   const file = e.target.files[0]; if (!file) return;
@@ -1277,6 +1728,7 @@ async function showView(name) {
     try {
       const data = await api('/api/bootstrap');
       settings = data.settings; models = data.models; status = data.status;
+      renderPageBars();
       editorSettingsLoaded = false; // bootstrap is the redacted copy
       cameraTypes = data.cameraTypes || cameraTypes; capabilities = data.capabilities || capabilities;
     } catch (e) { /* keep what we have */ }
@@ -1309,7 +1761,10 @@ function sendWebKey(k, down) {
   // Keep a fast release behind its own press, including a serial boot wait.
   // Other keys remain independent.
   const previous = webKeyRequests.get(k) || Promise.resolve();
-  const request = previous.catch(() => {}).then(() => api('/api/key', { index: k, down }));
+  const page = settings.activePage;
+  const navigation = down && getButton(k).action.type.startsWith('page-');
+  const request = previous.catch(() => {}).then(() => api('/api/key', { index: k, down, page }));
+  if (navigation) request.then(syncPage, syncPage);
   webKeyRequests.set(k, request);
   request.then(cleanup, cleanup);
   function cleanup() { if (webKeyRequests.get(k) === request) webKeyRequests.delete(k); }
@@ -1744,6 +2199,9 @@ async function wireNumPad() {
   wireStartOnLogin();
   wireNumPad();
   wireRelay();
+  wireUniversalDeck();
+  showView('dashboard');
+})();
 
 // ---- VSDinside / Mirabox stream docks (v3.9.0) ----
 // The connected line, the unknown-deck notice and the built-in
@@ -1858,6 +2316,3 @@ function wireUniversalDeck() {
     }
   };
 }
-  wireUniversalDeck();
-  showView('dashboard');
-})();

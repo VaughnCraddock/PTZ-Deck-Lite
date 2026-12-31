@@ -162,6 +162,12 @@ func (store *Store) Parse(data []byte) *models.Settings {
 		s.Buttons = kept
 	}
 	s.Camera = models.MigrateCamera(s.Camera)
+	if !s.ValidPages() {
+		return models.DefaultSettings()
+	}
+	for _, p := range s.DeckPages {
+		s.LastPageID = max(s.LastPageID, p.ID)
+	}
 	s.Switcher = models.MigrateSwitcher(s.Switcher)
 	s.Dials = models.MigrateDials(s.Dials)
 	s.Strip = models.MigrateStripGestures(s.Strip)

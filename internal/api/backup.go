@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -10,8 +11,8 @@ import (
 	"ptzdecklite/internal/models"
 )
 
-func exportSettings(w http.ResponseWriter, settings *models.Settings) {
-	body, _ := json.MarshalIndent(settings, "", "  ")
+func exportSettings(w http.ResponseWriter, body []byte) {
+	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Content-Disposition", `attachment; filename="ptz-deck-lite-settings.json"`)
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
@@ -20,7 +21,17 @@ func exportSettings(w http.ResponseWriter, settings *models.Settings) {
 }
 
 func importSettings(w http.ResponseWriter, r *http.Request, restore func([]byte) error) {
-	raw := ReadBody(r)
+	// A backup bundles artwork for every page, unlike a single editor upload.
+	const maxBackupBytes = 100 << 20
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBackupBytes))
+	if _, tooLarge := err.(*http.MaxBytesError); tooLarge {
+		WriteJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"ok": false, "error": "Backup exceeds the 100 MiB import limit. Nothing was changed."})
+		return
+	}
+	if err != nil {
+		WriteJSON(w, 400, map[string]any{"ok": false, "error": "Could not read the complete backup. Nothing was changed."})
+		return
+	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
 		WriteJSON(w, 400, map[string]any{"ok": false, "error": "That doesn't look like a PTZ Deck Lite settings backup"})
@@ -107,7 +118,7 @@ func importSettings(w http.ResponseWriter, r *http.Request, restore func([]byte)
 	// silent data loss. Probe-unmarshal into a throwaway value
 	// first; loadSettings' own behaviour is unchanged.
 	var probe models.Settings
-	if err := json.Unmarshal(raw, &probe); err != nil {
+	if err := json.Unmarshal(raw, &probe); err != nil || !probe.ValidPages() || !probe.Strip.N4.Valid() || !probe.ValidFavorites() {
 		WriteJSON(w, 400, map[string]any{"ok": false, "error": "That backup's contents don't match the settings format — nothing was changed"})
 		return
 	}

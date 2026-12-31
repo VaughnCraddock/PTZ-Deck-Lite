@@ -282,6 +282,52 @@ func importRig(t *testing.T) *appdataRig {
 	return rig
 }
 
+func TestBackupAllPagesAndControls(t *testing.T) {
+	importRig(t)
+	s := models.DefaultSettings()
+	s.DeckModel = "vsd-n4"
+	s.Camera.Password = "test-only"
+	s.ActivePage, s.LastPageID = 3, 5
+	s.Buttons = []*models.Button{{Key: 0, Label: "Mute", Action: &models.Action{Type: "media-key", MediaKey: "mute"}}}
+	s.DeckPages = []models.DeckPage{
+		{ID: 0, Name: "Home", Buttons: []*models.Button{{Key: 1, Image: "key.png", ImageData: "YWJj", Action: &models.Action{Type: "key-send", Keys: "Ctrl+M"}}}},
+		{ID: 3, Name: "Audio"},
+	}
+	s.Dials[0].Function = models.DialPan
+	s.Strip.SwipeLeft, s.Strip.SwipeRight = "page-next", "page-prev"
+	s.Strip.N4 = s.Strip.N4Display()
+	s.Strip.N4.Mode = "full"
+	s.Strip.N4.Full = models.N4Panel{Kind: "image", Image: "YWJj"}
+	s.Strip.N4.Sections[0] = models.N4Panel{Kind: "page", Tap: "button:1", Push: "preset-recall:4"}
+	s.Strip.N4.Sections[3] = models.N4Panel{Kind: "text", Text: "Live", Tap: "atem-program:2", Push: "page-go"}
+	s.NumPad.Keys[0] = s.Buttons[0]
+	s.Relay.Actions = map[string]*models.Action{"mute": s.Buttons[0].Action}
+	s.DeckVendorIDs = []int{0x5548}
+	s.UniversalDecks = []models.UniversalDeckProfile{{VID: 0x5548, PID: 0x4321, LCDRows: 2, LCDCols: 5, KeySize: 64}}
+	settings = s
+	h := routes()
+	backup := postJSON(h, "/api/export", "{}", nil)
+	want, err := json.MarshalIndent(s, "", "  ")
+	if err != nil || backup.Code != 200 || backup.Body.String() != string(want) {
+		t.Fatal("export did not capture the full configuration")
+	}
+	settings = models.DefaultSettings()
+	bad := strings.Replace(backup.Body.String(), "preset-recall:4", "preset-recall:999", 1)
+	before := settings
+	if res := postJSON(h, "/api/import", bad, nil); res.Code != 400 || settings != before {
+		t.Fatal("invalid N4 assignment should reject the import without changing settings")
+	}
+	if res := postJSON(h, "/api/import", backup.Body.String(), nil); res.Code != 200 {
+		t.Fatalf("restore failed: %s", res.Body.String())
+	}
+	for _, restored := range []*models.Settings{settings, store.Load()} {
+		got, err := json.MarshalIndent(restored, "", "  ")
+		if err != nil || string(got) != string(want) {
+			t.Fatal("restored configuration differs from backup")
+		}
+	}
+}
+
 func TestImportValidBackup(t *testing.T) {
 	rig := importRig(t)
 	h := routes()
