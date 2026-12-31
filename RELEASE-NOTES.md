@@ -4,7 +4,7 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
-## v3.12.0 \u2014 2026-12-31
+## v3.12.0 — 2026-12-31
 
 All changes in this release are by Sam Sabin (PR #9). Stream
 Deck / VSD decks gain multiple pages of buttons, saved layouts
