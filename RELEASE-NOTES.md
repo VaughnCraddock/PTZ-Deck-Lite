@@ -4,6 +4,29 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.12.0 \u2014 2026-12-31
+
+All changes in this release are by Sam Sabin (PR #9). Stream
+Deck / VSD decks gain multiple pages of buttons, saved layouts
+and favorites.
+
+- **Multiple pages.** A deck is no longer limited to one grid
+  of buttons: add more pages, and switch pages from the app or
+  from the deck itself (page navigation can be assigned to the
+  N4 dial and touch-bar controls).
+- **Saved layouts and favorites.** Deck layouts can be saved
+  in the app, and up to 10 favorites are kept persistently.
+- **Rearrange by dragging.** Buttons can be rearranged by
+  drag-and-drop or a two-click move, and the layout is saved.
+- **More N4 assignments.** The N4 dial rotation, dial push and
+  touch-bar taps can each be assigned independently, including
+  page navigation; the touch-bar clock can show 12-hour or
+  24-hour time.
+- **Backup and restore cover everything.** Backups now include
+  favorites and all pages. Imports are validated (pages,
+  favorites and N4 assignments) and the import size limit is
+  100 MiB.
+
 ## v3.11.0 — 2026-12-28
 
 Two features Vaughn asked for on the December 28 call: PTZ Deck
