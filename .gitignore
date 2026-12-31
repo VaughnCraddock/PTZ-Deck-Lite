@@ -1,6 +1,9 @@
 build/
+/.gocache/
 *.exe
 ptzdecklite
 settings.json
 *.muse-github-snapshot-sync.json
 __debug_bin*
+/AGENTS.md
+/scripts/Invoke-LocalQwen.ps1
