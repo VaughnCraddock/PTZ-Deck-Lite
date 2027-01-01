@@ -16,7 +16,7 @@ var files embed.FS
 // Editor renders the shared editor once. The desktop window supplies its own
 // navigation and dashboard templates while retaining the same settings form.
 func Editor(overrides string) http.HandlerFunc {
-	page := template.Must(template.ParseFS(files, "src/index.html"))
+	page := template.Must(template.ParseFS(files, "src/index.html", "components/lutron.html"))
 	if overrides != "" {
 		template.Must(page.Parse(overrides))
 	}

@@ -26,6 +26,7 @@ import (
 
 type Action struct {
 	PageID     int    `json:"pageId,omitempty"`
+	LutronZone string `json:"lutronZone,omitempty"`
 	Type       string `json:"type"`
 	Preset     *int   `json:"preset,omitempty"`
 	PanSpeed   *int   `json:"panSpeed,omitempty"`

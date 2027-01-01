@@ -4,6 +4,7 @@ let settings = null, models = {}, status = {}, selected = 0, previewVer = 0, cam
 const $ = (id) => document.getElementById(id);
 const ACTION_LABEL = {
   'page-go': 'Go to page', 'page-next': 'Next page', 'page-prev': 'Previous page',
+  ...lutron.labels,
   'none': 'Nothing', 'preset-recall': 'Recall preset', 'preset-save': 'SAVE preset', 'home': 'Home',
   'move-up': 'Move ▲', 'move-down': 'Move ▼', 'move-left': 'Move ◀', 'move-right': 'Move ▶',
   'move-up-left': 'Move ↖', 'move-up-right': 'Move ↗', 'move-down-left': 'Move ↙', 'move-down-right': 'Move ↘',
@@ -496,6 +497,7 @@ function renderEditor() {
   for (const option of $('bActionType').options) {
     if (option.value.startsWith('page-')) option.disabled = editKind !== 'deck';
   }
+  lutron.load(b.action);
   $('bPreset').value = b.action.preset ?? 1;
   $('bAtemInput').value = b.action.atemInput ?? 1;
   $('bPosPan').value = b.action.posPan ?? 0;
@@ -530,6 +532,7 @@ function renderEditor() {
 function camCaps() { return capabilities[settings.camera.type] || capabilities['ptzoptics-http'] || []; }
 function actionAllowed(type) {
   if (type.startsWith('page-')) return editKind === 'deck';
+  if (lutron.labels[type]) return lutron.enabled;
   const caps = camCaps();
   if (type === 'video-key') return true;
   if (type === 'none' || type === 'home' || type === 'serial-send' || type.startsWith('window-') || type.startsWith('atem-')) return true;
@@ -551,6 +554,7 @@ function refreshActionOptions() {
   if (cur && !actionAllowed(cur)) sel.value = 'none';
 }
 function updateActionRows() {
+  lutron.rows();
   const t = $('bActionType').value;
   $('rowPage').hidden = t !== 'page-go';
   $('videoAngleRow').style.display = t === 'video-key' ? '' : 'none';
@@ -603,6 +607,7 @@ function applyEditor(saveNow) {
       b.action.pulseMs = parseInt($('bPulseMs').value || '120', 10);
     }
   }
+  if (lutron.labels[b.action.type]) b.action.lutronZone = $('bLutronZone').value;
   if (b.action.type.startsWith('atem-')) {
     b.action.atemInput = parseInt($('bAtemInput').value || '1', 10);
   }
@@ -680,8 +685,6 @@ function applyCameraToForm() {
   $('camBaud').value = String(c.baud || 9600);
   $('camDeviceCustom').value = c.device || '';
   $('camUsbPreview').checked = !!c.usbPreview;
-  syncPreviewFields();
-  syncUsbPicker();
   $('camOscHost').value = c.oscHost || '127.0.0.1'; $('camOscPort').value = c.oscPort || '';
   $('camAddrPosition').value = c.addrPosition || '/POSITION'; $('camAddrXY').value = c.addrXY || '/XY';
   $('camAddrZoom').value = c.addrZoom || '/ZOOM'; $('camAddrCenter').value = c.addrCenter || '/CENTER';
@@ -690,6 +693,7 @@ function applyCameraToForm() {
   $('onfUser').value = c.username || ''; $('onfPass').value = c.password || '';
   $('camPreviewUrl').value = c.previewUrl || '';
   $('camStreamUser').value = c.streamUsername || ''; $('camStreamPass').value = c.streamPassword || '';
+  cameraPicker.remember(c);
   renderCamPanel();
   loadOnvifPresets();
 }
@@ -702,7 +706,7 @@ function renderCamPanel() {
   const scan = $('scanPanel');
   if (scan) scan.style.display = ''; // v2: the protocol-aware scanner serves every camera type
   if (type === 'onvif') loadOnvifPresets();
-  $('camStatus').textContent = status.cameraType === type ? (status.cameraStatus?.message || '') : '';
+  $('camStatus').textContent = status.cameraStatus?.message ? 'Active control: ' + status.cameraStatus.message : '';
   refreshActionOptions();
 }
 async function loadPorts() {
@@ -714,52 +718,6 @@ async function loadPorts() {
     if (cur && (r.ports || []).some(x => x.path === cur)) { sel.value = cur; $('camComPortCustom').value = ''; }
   } catch (e) { /* serial listing optional */ }
 }
-let usbDevicesLoaded = false;
-
-function syncUsbPicker() {
-  const usb = $('camType').value === 'huddlecam-uvc' || $('camUsbPreview').checked;
-  $('usbCameraPicker').hidden = !usb;
-  $('camDevice').value = usb ? $('camDeviceCustom').value : '';
-  if ($('camDevice').selectedIndex < 0) $('camDevice').selectedIndex = 0;
-  if (usb && !usbDevicesLoaded) loadUvcDevices();
-}
-
-function syncPreviewFields() {
-  const usb = $('camUsbPreview').checked;
-  $('networkPreviewFields').hidden = usb;
-  $('usbPreviewHelp').hidden = !usb;
-}
-
-async function loadUvcDevices() {
-  const button = $('findUsbCameras'), select = $('camDevice'), statusLine = $('usbScanStatus');
-  $('usbCameraPicker').hidden = false;
-  if (button.disabled) return;
-  button.disabled = true;
-  select.disabled = true;
-  statusLine.textContent = 'Looking for cameras on the controller PC…';
-  try {
-    const r = await api('/api/uvc-devices');
-    if (r.error || !Array.isArray(r.devices)) throw new Error(r.error || 'Invalid device list');
-    select.replaceChildren(new Option('Choose a camera', ''));
-    for (const device of r.devices) {
-      const duplicate = r.devices.some(other => other.path !== device.path && other.label === device.label);
-      select.add(new Option(duplicate ? `${device.label} (${device.path})` : device.label, device.path));
-    }
-    const current = $('camType').value === 'huddlecam-uvc' || $('camUsbPreview').checked ? $('camDeviceCustom').value : '';
-    select.value = r.devices.some(device => device.path === current) ? current : '';
-    select.disabled = !r.devices.length;
-    statusLine.textContent = r.devices.length
-      ? `Found ${r.devices.length} camera${r.devices.length === 1 ? '' : 's'} on the controller PC.`
-      : 'No cameras found. Connect the camera to the controller PC and search again.';
-    usbDevicesLoaded = true;
-  } catch (err) {
-    usbDevicesLoaded = false;
-    statusLine.textContent = 'Could not list USB cameras: ' + err.message;
-  } finally {
-    button.disabled = false;
-  }
-}
-
 // ---- ATEM switcher form (v2.1.0) ----
 function collectSwitcher() {
   const sw = { ...(settings.switcher || {}) };
@@ -1186,6 +1144,7 @@ async function loadEditorSettings() {
   if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
   editorSettingsLoaded = true;
   refreshFavorites();
+  if (!cameraPicker.loaded) cameraPicker.findUSB();
   // v2.4.0: show where the settings file lives (Backup box).
   if (data.settingsPath) { const el = $('settingsPathText'); if (el) el.textContent = data.settingsPath; }
   if ($('deckModel').value !== 'other') $('deckModel').value = settings.deckModel;
@@ -1235,6 +1194,7 @@ async function saveAll() {
     await syncPage();
     return false;
   }
+  cameraPicker.remember(settings.camera);
   previewVer++;
   $('status').textContent = r.ok ? 'Saved ✔ — deck repainted.' : ('Save failed: ' + r.error);
   renderGrid(); renderNumPadGrid(); renderEditor(); renderLiveGrids();
@@ -1290,7 +1250,8 @@ async function postCameraNow() {
     // passwordSet booleans), so do NOT adopt it wholesale — keep the
     // values we just sent, which are the ones now stored.
     settings.camera = sent;
-    status.cameraStatus = r.cameraStatus; status.cameraType = sent.type; updateCamLink(); renderCamPanel();
+    cameraPicker.remember(sent);
+    status.cameraStatus = r.cameraStatus; status.cameraType = sent.type; renderCamPanel();
   }
   return r;
 }
@@ -1305,6 +1266,7 @@ async function loadSubnets() {
 }
 
 function renderScanResults(results) {
+  cameraPicker.scanned(results);
   const div = $('scanResults');
   if (!results.length) { div.innerHTML = '<p>No devices answered in that subnet.</p>'; return; }
   div.innerHTML = '';
@@ -1342,23 +1304,14 @@ function renderScanResults(results) {
     btn.textContent = 'Use this camera';
     if (r.atem && !(r.protocols || []).some(p => p !== 'atem')) btn.style.display = 'none';
     btn.onclick = async () => {
-      // Fill the form from the finding, then apply it live.
-      const proto = r.protocols || [];
-      let type = 'ptzoptics-http';
-      if (proto.includes('onvif')) type = 'onvif';
-      else if (proto.includes('visca-ip')) type = 'visca-ip';
-      $('camType').value = type;
-      settings.camera.type = type;
-      if (type === 'visca-ip') { $('vipIp').value = r.ip; if (r.viscaPort) $('vipPort').value = r.viscaPort; }
-      else if (type === 'onvif') { $('onfIp').value = r.ip; if (r.onvifPort) $('onfPort').value = r.onvifPort; $('camIp').value = r.ip; }
-      else { $('camIp').value = r.ip; $('camPort').value = 80; }
-      if (r.streamUrls && r.streamUrls.length) $('camPreviewUrl').value = r.streamUrls[r.streamUrls.length - 1];
-      renderCamPanel();
+      const target = cameraPicker.fromScan(r)[0] || {
+        type: 'ptzoptics-http', ip: r.ip, port: 80, name: r.cameraName || r.model
+      };
+      cameraPicker.choose(target);
+      if (r.streamUrls?.length && !r.protocols?.includes('http') && target.type === 'ptzoptics-http') $('camPreviewUrl').value = r.streamUrls[0];
+      const type = target.type;
       const res = await postCameraNow();
       if (res.ok) {
-        // postCameraNow covers ip/port/type; persist the preview URL too.
-        settings.camera.previewUrl = $('camPreviewUrl').value.trim();
-        await api('/api/camera', { previewUrl: settings.camera.previewUrl });
         $('camTestResult').textContent = `✔ Camera target is now ${r.ip} (${type}) — effective immediately.`;
         window.scrollTo({ top: 0, behavior: 'smooth' });
       } else $('camTestResult').textContent = 'Could not set camera: ' + res.error;
@@ -1391,6 +1344,7 @@ function selectLayout(id) {
 async function refreshStatus() {
   const previousDeck = activeDeck(status);
   status = await api('/api/status');
+  lutron.update(status.lutron);
   // Publish equipment and network status before updating optional editor panels.
   renderDash();
   const d = activeDeck(status);
@@ -1452,9 +1406,9 @@ async function init() {
     };
     $('quickPick').appendChild(btn);
   });
-  updateCamLink();
   loadWinLists();
   loadSubnets();
+  lutron.update(status.lutron);
   renderGrid(); renderEditor(); refreshStatus();
   setInterval(refreshStatus, 5000);
   setInterval(syncPage, 1000);
@@ -1479,7 +1433,7 @@ $('bWinAppB').onchange = updateActionRows;
 $('bWinPickA').onchange = () => winPickChanged('A');
 $('bWinPickB').onchange = () => winPickChanged('B');
 $('winRefresh').onclick = () => loadWinLists();
-$('applyBtn').onclick = async () => { if (await applyEditor(true)) $('edMsg').textContent = 'Applied + saved ✔'; };
+$('applyBtn').onclick = async () => { if (!lutron.validate()) return; if (await applyEditor(true)) $('edMsg').textContent = 'Applied + saved \u2714'; };
 $('saveTop').onclick = saveAll;
 $('repaint').onclick = async () => { await api('/api/repaint', {}); $('status').textContent = 'Deck repainted.'; };
 $('clearBtn').onclick = async () => {
@@ -1489,6 +1443,7 @@ $('clearBtn').onclick = async () => {
 };
 $('testBtn').onclick = async () => {
   const key = selected, page = settings.activePage;
+  if (!lutron.validate()) return;
   if (!await applyEditor(true)) return;
   if (editKind === 'numpad') {
     const r = await api('/api/numpad-test', { index: padSelected });
@@ -1505,28 +1460,16 @@ $('testBtn').onclick = async () => {
     await syncPage();
     return;
   }
-  $('edMsg').textContent = r.camera && r.camera.ok ? 'Sent to camera ✔' : ('Camera result: ' + JSON.stringify(r.camera || r));
+  $('edMsg').textContent = lutron.labels[currentButton().action.type]
+    ? (r.camera?.ok ? 'Light command sent' : r.camera?.error || 'Light unavailable')
+    : r.camera && r.camera.ok ? 'Sent to camera \u2714' : ('Camera result: ' + JSON.stringify(r.camera || r));
   refreshStatus();
 };
-$('camIp').oninput = updateCamLink;
-$('camPort').oninput = updateCamLink;
+cameraPicker.bind();
 $('useCamNow').onclick = async () => {
   const r = await postCameraNow();
   $('camTestResult').textContent = r.ok ? '✔ Camera updated — effective immediately, no restart. ' + ((r.cameraStatus && r.cameraStatus.message) || '') : ('Could not set camera: ' + r.error);
 };
-$('findUsbCameras').onclick = loadUvcDevices;
-$('camUsbPreview').onchange = () => { syncPreviewFields(); syncUsbPicker(); };
-$('camType').onchange = () => { settings.camera.type = $('camType').value; syncUsbPicker(); renderCamPanel(); };
-$('camDevice').onchange = () => {
-  if (!$('camDevice').value) return;
-  $('camDeviceCustom').value = $('camDevice').value;
-  // A USB preview can accompany an existing network or serial PTZ connection.
-  if (!$('camUsbPreview').checked || ($('camType').value === 'ptzoptics-http' && !$('camIp').value.trim())) {
-    $('camType').value = 'huddlecam-uvc';
-  }
-  $('camType').onchange();
-};
-$('camDeviceCustom').oninput = syncUsbPicker;
 $('refreshPorts').onclick = loadPorts;
 $('captureBtn').onclick = async () => {
   await postCameraNow();
@@ -1567,7 +1510,8 @@ $('testSw').onclick = async () => {
   refreshStatus();
 };
 $('testCam').onclick = async () => {
-  await postCameraNow();
+  const applied = await postCameraNow();
+  if (!applied.ok) { $('camTestResult').textContent = applied.error; return; }
   $('camTestResult').textContent = 'Testing…';
   const r = await api('/api/camera-test', {});
   $('camTestResult').textContent = r.ok ? `Camera OK ✔ ${r.status ? '(HTTP ' + r.status + ')' : ''} ${r.info || ''}` : ('No answer: ' + (r.error || r.info || 'unreachable'));
@@ -1735,6 +1679,7 @@ async function showView(name) {
     } catch (e) { /* keep what we have */ }
     renderLiveGrids();
     if (name === currentView) {
+      if (name === 'dashboard') renderDash();
       if (name === 'dashboard') startPreview(status.preview); else stopPreview();
     }
   } else {
@@ -2010,31 +1955,38 @@ function previewKey(st) { return JSON.stringify([st.kind, st.device, st.url, st.
 
 // Request complete frames so embedded webviews that buffer HTTP responses
 // can play the same controller feed as remote browsers.
-async function playUSBPreview(signal) {
+async function playCameraFrames(signal, st) {
+  const usb = st.kind === 'usb';
+  const source = usb ? 'USB camera' : 'network camera';
   const img = $('dashSnap');
   $('dashVideo').style.display = 'none';
-  $('previewMsg').textContent = 'Opening USB camera…';
+  $('previewMsg').textContent = 'Opening ' + source + '…';
   while (!signal.aborted) {
-    let delay = 80;
+    let delay = usb ? 80 : 120;
     try {
       const res = await fetch('/api/preview/snapshot.jpg', { signal, cache: 'no-store' });
       if (!res.ok) throw new Error((await res.json()).error || 'Camera unavailable');
       const blob = await res.blob();
       if (signal.aborted) return;
+      if (!blob.type.startsWith('image/')) throw new Error('Expected an image from the camera');
       const previous = previewObjectURL;
       previewObjectURL = URL.createObjectURL(blob);
       img.src = previewObjectURL;
       img.style.display = '';
       if (previous) URL.revokeObjectURL(previous);
-      $('previewMsg').textContent = 'Live USB video from the controller PC';
+      $('previewMsg').textContent = usb ? 'Live USB video from the controller PC' : 'Live preview · ' + st.url;
     } catch (err) {
       if (signal.aborted) return;
       img.style.display = 'none';
-      $('previewMsg').textContent = 'USB preview unavailable — ' + err.message + '. Retrying…';
+      $('previewMsg').textContent = 'Cannot open ' + source + ' — ' + err.message + '. Retrying…';
       delay = 3000;
     }
     await new Promise(resolve => setTimeout(resolve, delay));
   }
+}
+
+function isSnapshot(st) {
+  return st.kind === 'http' && /\.jpe?g(?:[?#]|$)/i.test(st.url);
 }
 
 function startPreview(st) {
@@ -2047,8 +1999,10 @@ function startPreview(st) {
     $('previewMsg').textContent = st.kind === 'usb' ? 'Choose a USB camera in Settings.' : 'Choose a USB camera or enter a preview stream URL in Settings.';
     return;
   }
-  if (st.kind === 'usb') {
-    if (!document.hidden) playUSBPreview(previewAbort.signal);
+  // Windows WebView buffers open-ended responses. Request each JPEG
+  // separately so the monitor keeps updating after the first frame.
+  if (st.kind === 'usb' || isSnapshot(st)) {
+    if (!document.hidden) playCameraFrames(previewAbort.signal, st);
     return;
   }
   $('previewMsg').textContent = 'Preview: ' + st.url + ' — ' + (st.gateway || '');
@@ -2077,7 +2031,7 @@ function stopPreview() {
 
 document.addEventListener('visibilitychange', () => {
   if (currentView !== 'dashboard' || !status.preview) return;
-  if (document.hidden && status.preview.kind === 'usb') stopPreview();
+  if (document.hidden && (status.preview.kind === 'usb' || isSnapshot(status.preview))) stopPreview();
   if (!document.hidden && (status.preview.kind === 'usb' || activePreviewKey === null)) startPreview(status.preview);
 });
 window.addEventListener('pagehide', stopPreview);

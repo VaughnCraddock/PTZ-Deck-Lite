@@ -55,14 +55,15 @@
   <label>Connection type
     <select id="camType"></select>
   </label>
-  <button type="button" id="findUsbCameras">Find USB cameras</button>
-  <span id="camStatus" class="note"></span>
-  <div id="usbCameraPicker" hidden>
-    <label>Connected camera
-      <select id="camDevice"><option value="">Choose a camera</option></select>
+  <div>
+    <label>Camera to control
+      <select id="camDevice"><option value="">Manual setup</option></select>
     </label>
+    <button type="button" id="findNetworkCameras">Find network cameras</button>
+    <button type="button" id="findUsbCameras">Find USB cameras</button>
     <span class="note" id="usbScanStatus" role="status"></span>
   </div>
+  <p class="note" id="camStatus"></p>
 
   <div id="panel-ptzoptics-http" class="campanel">
     <label>IP <input id="camIp" size="14" placeholder="192.168.1.50"></label>
@@ -123,8 +124,13 @@
   </div>
 
   <div id="previewFields">
-    <label><input type="checkbox" id="camUsbPreview"> Use the selected USB camera for dashboard video</label>
-    <p id="usbPreviewHelp" class="note" hidden>Choose a camera connected to this PC using Find USB cameras. Apply the change with Use this camera now. Anyone viewing the dashboard can see this video.</p>
+    <p class="note">The dashboard follows your camera selection. You can override the video source below.</p>
+    <button id="followCamera" type="button">Use main camera for video</button>
+    <label><input type="checkbox" id="camUsbPreview"> Use USB video for the dashboard</label>
+    <div id="usbPreviewHelp" hidden>
+      <label id="usbPreviewPicker">USB preview source <select id="camPreviewDevice"></select></label>
+      <p class="note">USB video can accompany network or serial control. With USB control, the same device supplies video. Anyone viewing the dashboard can see this video.</p>
+    </div>
     <div id="networkPreviewFields">
     <label>Preview stream URL <input id="camPreviewUrl" size="42" placeholder="rtsp://192.168.1.123:554/live/av1"></label>
     <label>Stream user <input id="camStreamUser" size="10"></label>
@@ -142,6 +148,7 @@
 
 
 
+{{template "lutronPanel" .}}
 <fieldset id="switcherPanel">
   <legend>Video switcher — ATEM (optional)</legend>
   <label><input id="swEnabled" type="checkbox"> Enable ATEM switcher control from the deck</label>
@@ -412,6 +419,7 @@
       </select>
     </td></tr>
     <tr id="rowPreset"><td>Preset number</td><td><input id="bPreset" type="number" min="1" max="255" size="5"> <span class="note">Counted from 1: preset 1 is the camera's first preset (VISCA cameras store it as 0 — the app offsets it for you).</span></td></tr>
+    {{template "lutronRow" .}}
     <tr id="rowAtem"><td>ATEM input</td><td><input id="bAtemInput" type="number" min="1" max="8" size="4"> <span class="note">The ATEM input this button calls — in the standard hall layout 1 is Camera and 2 is Media. The button lights red while its input is on air, green while it sits in preview.</span></td></tr>
     <tr id="rowPosition"><td>Position (stored on button)</td><td>
       Pan <input id="bPosPan" type="number" size="5">
@@ -652,6 +660,8 @@
 </div>
 <script src="components/number-pad.js"></script>
 <script src="components/serial-command.js"></script>
+<script src="components/camera-picker.js"></script>
+<script src="components/lutron.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

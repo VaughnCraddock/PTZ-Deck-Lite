@@ -1,0 +1,27 @@
+{{define "lutronPanel"}}
+<fieldset id="lutronPanel">
+  <legend>Lutron Caséta · Hub pairing</legend>
+  <label><input type="checkbox" id="lutronEnabled"> Enable Lutron lighting on this computer</label>
+  <div id="lutronControls" hidden>
+    <p class="note">Find the hub on your network or enter its IP address. After you click Pair hub, wait for the prompt before pressing the button on the back of the hub.</p>
+    <label>Hub IP <input id="lutronIP" list="lutronHubs" placeholder="192.168.1.50" autocomplete="off"></label>
+    <datalist id="lutronHubs"></datalist>
+    <button type="button" id="lutronFind">Find hub</button>
+    <button type="button" id="lutronPair">Pair hub</button>
+    <p id="lutronStatus" role="status"></p>
+    <div id="lutronTests" hidden>
+      <label>Test light <select id="lutronTestZone"></select></label>
+      <button type="button" id="lutronOn">Turn on</button>
+      <button type="button" id="lutronOff">Turn off</button>
+    </div>
+    <p class="note">Changes take effect immediately. Disabling Lutron keeps your pairing and saved keys. <a href="/components/lutron-notices.txt" target="_blank" rel="noopener">Third-party notices</a></p>
+  </div>
+  <div id="lutronResult" role="status"></div>
+</fieldset>
+{{end}}
+{{define "lutronRow"}}
+<tr id="rowLutron" hidden><td><label for="bLutronZone">Light</label></td><td>
+  <select id="bLutronZone"></select>
+  <span class="note">Yellow means on, dark means off and red means unavailable.</span>
+</td></tr>
+{{end}}
