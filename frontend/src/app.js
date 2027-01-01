@@ -1391,6 +1391,7 @@ function selectLayout(id) {
 async function refreshStatus() {
   const previousDeck = activeDeck(status);
   status = await api('/api/status');
+  // Publish equipment and network status before updating optional editor panels.
   renderDash();
   const d = activeDeck(status);
   if (d.connected && (!previousDeck.connected || previousDeck.modelId !== d.modelId || previousDeck.serial !== d.serial)) {
@@ -2193,7 +2194,7 @@ async function wireNumPad() {
 (async function v2boot() {
   for (let i = 0; i < 50 && !settings; i++) await new Promise(r => setTimeout(r, 200));
   if (!settings) return;
-  const fv = $('footVersion'); if (fv && status.version) fv.textContent = 'Version ' + status.version;
+  renderDash();
   renderLiveGrids();
   wireNetAccess();
   wireStartOnLogin();
