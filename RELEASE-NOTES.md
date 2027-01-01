@@ -4,6 +4,34 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.12.1 - 2026-12-31
+
+The Microsoft Store moves straight from 3.11.0 to this
+version: it is the first Store release of the v3.12.0 feature
+set below, plus a status-refresh fix by Sam Sabin (PR #8).
+
+- **Status refresh fix (PR #8).** After a connection
+  succeeded, the main screen could stop updating and the
+  statuses stayed on "Checking...". The dashboard refresh ran
+  after an editor-panel update that could fail first, so the
+  refresh never completed. The dashboard now refreshes first,
+  before the optional editor panels, and the stream-dock
+  panel functions are defined at top level where the refresh
+  can always reach them.
+- **Multiple pages, saved layouts and favorites (PR #9).**
+  Decks are no longer limited to one grid of buttons: add
+  more pages and switch between them from the app or from the
+  deck itself. Layouts can be saved in the app, up to 10
+  favorites are kept, and buttons rearrange by dragging or a
+  two-click move.
+- **More N4 assignments (PR #9).** The VSDinside N4 dial
+  rotation, dial push and touch-bar taps can each be assigned
+  independently, including page navigation; the touch-bar
+  clock can show 12-hour or 24-hour time.
+- **Backup and restore cover everything (PR #9).** Backups
+  now include favorites and all pages; imports are validated
+  and the import size limit is 100 MiB.
+
 ## v3.12.0 — 2026-12-31
 
 All changes in this release are by Sam Sabin (PR #9). Stream
