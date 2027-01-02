@@ -71,8 +71,10 @@ func TestFindConflictsTiers(t *testing.T) {
 	if len(blocks) != 1 || blocks[0].Rule.Display != "Elgato Stream Deck software" {
 		t.Errorf("blocks wrong: %+v", blocks)
 	}
-	if len(warns) != 2 {
-		t.Errorf("want 2 warns (OBS, Zoom), got %+v", warns)
+	// Zoom is not in the table at all (Vaughn, 2027-01-02):
+	// of these processes only OBS warns.
+	if len(warns) != 1 || warns[0].Rule.Display != "OBS Studio" {
+		t.Errorf("want 1 warn (OBS only; Zoom is not checked), got %+v", warns)
 	}
 }
 
@@ -107,9 +109,9 @@ func TestBuildBlocksMessageNamesAppsAndChoices(t *testing.T) {
 }
 
 func TestBuildWarnMessageNamesApps(t *testing.T) {
-	_, warns := splitFindings(findConflicts([]procInfo{{PID: 1, Name: "Zoom.exe"}}))
+	_, warns := splitFindings(findConflicts([]procInfo{{PID: 1, Name: "obs64.exe"}}))
 	msg := buildWarnMessage(warns)
-	for _, want := range []string{"Zoom", "the UVC camera", "OK = Start anyway", "Cancel = Exit"} {
+	for _, want := range []string{"OBS Studio", "camera sources", "OK = Start anyway", "Cancel = Exit"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("warn message missing %q:\n%s", want, msg)
 		}

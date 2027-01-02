@@ -6,7 +6,7 @@ package services
 // main interface window is not topmost. The old off-primary/largest
 // heuristic grabbed the MAIN window when both sat on the primary
 // display (field bug, 2026-12-04). These tests pin the topmost-first
-// order and pin Zoom's unchanged behaviour.
+// order and the Zoom meeting-window rule.
 
 import "testing"
 
@@ -80,20 +80,23 @@ func TestPickJWLibraryUntitledIsOnlyATiebreak(t *testing.T) {
 	}
 }
 
-func TestPickZoomUnchangedByTopmost(t *testing.T) {
+// The built-in Zoom preset (v3.13.0) matches the meeting window
+// by title, like Vaughn's proven custom entry: the "Zoom
+// Workplace" landing window must never match, and among meeting
+// windows the general scoring (off-primary first) still applies.
+func TestZoomPresetMatchesMeetingWindowOnly(t *testing.T) {
 	rule := ruleFor("zoom", "", "")
-	// Zoom has no preferTopmost: a small topmost window on the primary
-	// display must not beat the larger ordinary window.
-	big := winTarget{PID: 2, Process: "Zoom.exe", Title: "Zoom Meeting", X: 100, Y: 100, W: 1600, H: 900}
-	smallTopmost := winTarget{PID: 2, Process: "Zoom.exe", Title: "", Topmost: true, X: 200, Y: 200, W: 800, H: 450}
-	got := chooseWindow(rule, []winTarget{big, smallTopmost}, testDisplays())
-	if got == nil || got.Title != "Zoom Meeting" {
-		t.Fatalf("zoom picking changed: expected the larger window, got %+v", got)
+	workplace := winTarget{PID: 2, Process: "Zoom.exe", Title: "Zoom Workplace", X: 100, Y: 100, W: 1600, H: 900}
+	meeting := winTarget{PID: 2, Process: "Zoom.exe", Title: "Zoom Meeting", X: 200, Y: 200, W: 800, H: 450}
+	if rule.matches(workplace) {
+		t.Fatalf("zoom preset must not match the Workplace landing window")
 	}
-	// And the off-primary preference still applies to Zoom.
+	if !rule.matches(meeting) {
+		t.Fatalf("zoom preset must match the meeting window")
+	}
 	offPrimary := winTarget{PID: 2, Process: "Zoom.exe", Title: "Zoom Meeting", X: 2100, Y: 100, W: 800, H: 450}
-	got = chooseWindow(rule, []winTarget{big, offPrimary}, testDisplays())
+	got := chooseWindow(rule, []winTarget{meeting, offPrimary}, testDisplays())
 	if got == nil || got.X != 2100 {
-		t.Fatalf("zoom picking changed: expected the off-primary window, got %+v", got)
+		t.Fatalf("expected the off-primary meeting window, got %+v", got)
 	}
 }

@@ -98,8 +98,10 @@ var conflictTable = []conflictRule{
 		ExeNames: []string{"atem software control.exe"}},
 	{Display: "OBS Studio", Controls: "camera sources", Tier: tierWarn,
 		ExeNames: []string{"obs64.exe", "obs32.exe"}},
-	{Display: "Zoom", Controls: "the UVC camera", Tier: tierWarn,
-		ExeNames: []string{"zoom.exe"}},
+	// Zoom is deliberately NOT listed (Vaughn, 2027-01-02):
+	// Zoom running is the normal state on the hall machines,
+	// so it no longer raises the startup warning. The other
+	// warn-tier apps are unchanged.
 	{Display: "Microsoft Teams", Controls: "the UVC camera", Tier: tierWarn,
 		ExeNames: []string{"ms-teams.exe", "teams.exe"}},
 	{Display: "PTZOptics camera control app", Controls: "the PTZ camera", Tier: tierWarn,
