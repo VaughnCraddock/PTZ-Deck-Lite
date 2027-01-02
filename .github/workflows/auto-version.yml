@@ -1,0 +1,76 @@
+name: Auto version bump
+
+# Vaughn's rule (2026-12-31): every merge to main auto-bumps the
+# patch number, except a PR labelled "enhancement", which gets a
+# minor bump instead. That is the only label rule.
+# Major changes stay manual, always.
+# The bump commit updates appVersion (internal/services/app.go),
+# cmd/desktop/versioninfo.json, the regenerated Windows .syso,
+# and RELEASE-NOTES.md, then pushes straight back to main.
+# Branch protection must allow github-actions[bot] to push to main
+# (ruleset bypass), or this workflow's push will be rejected.
+# Store submission stays manual.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: auto-version
+  cancel-in-progress: false
+
+jobs:
+  bump:
+    if: github.event.pull_request.merged == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Set up Go (for goversioninfo)
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Bump version files and release notes
+        id: bump
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_LABELS: ${{ join(github.event.pull_request.labels.*.name, ',') }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          TZ: America/New_York
+        run: |
+          export RELEASE_DATE="$(date +%F)"
+          python3 scripts/bump-version.py | tee /tmp/bump.out
+          grep '^version=' /tmp/bump.out >> "$GITHUB_OUTPUT"
+
+      - name: Regenerate Windows version resource
+        run: |
+          go install github.com/josephspurrier/goversioninfo/cmd/goversioninfo@v1.7.0
+          cd cmd/desktop
+          "$(go env GOPATH)/bin/goversioninfo" -64 \
+            -icon=../../assets/icons/ptz-deck-lite.ico \
+            -o=rsrc_windows_amd64.syso
+
+      - name: Commit and push the bump to main
+        env:
+          VERSION: ${{ steps.bump.outputs.version }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add internal/services/app.go \
+                  cmd/desktop/versioninfo.json \
+                  cmd/desktop/rsrc_windows_amd64.syso \
+                  RELEASE-NOTES.md
+          git commit -m "chore: bump version to v${VERSION} (PR #${PR_NUMBER})"
+          git push origin main
