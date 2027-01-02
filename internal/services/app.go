@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -147,6 +148,9 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 		var match *models.EditorModel
 		for _, m := range models.EditorModels {
 			mm := m
+			if strings.HasPrefix(mm.ID, "sd-") {
+				continue // stream-dock editor layouts are never Elgato hardware
+			}
 			if mm.KeyCount == d.KeyCount && mm.IconSize == d.IconSize {
 				match = &mm
 				break
@@ -155,6 +159,9 @@ func run(ctx context.Context, window DesktopWindow, args []string) error {
 		if match == nil {
 			for _, m := range models.EditorModels {
 				mm := m
+				if strings.HasPrefix(mm.ID, "sd-") {
+					continue // stream-dock editor layouts are never Elgato hardware
+				}
 				if mm.KeyCount == d.KeyCount {
 					match = &mm
 					break

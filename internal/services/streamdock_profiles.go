@@ -119,8 +119,8 @@ type sdLayout struct {
 	LCDCount  int
 	UploadIDs []byte // BAT key number per picture key, Lite order
 
-	KeyByCode  map[byte]int    // input code -> Lite button index
-	PushByCode map[byte]int    // input code -> Lite dial index
+	KeyByCode  map[byte]int // input code -> Lite button index
+	PushByCode map[byte]int // input code -> Lite dial index
 	TurnByCode map[byte]sdTurnT
 	SynthKeys  map[byte]bool // key codes whose press/release is synthesized
 	SynthPush  map[byte]bool // knob-push codes likewise
@@ -196,14 +196,14 @@ func (p *sdProfile) layout() *sdLayout {
 // the M18 and the K1 Pro reuse the plain-key codes per the
 // public data).
 var (
-	sdN3LCDCodes  = []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06}
-	sdN3Upload    = []byte{1, 2, 3, 4, 5, 6}
-	sdN3Plain     = []byte{0x25, 0x30, 0x31}
-	sdN3Push      = []byte{0x35, 0x33, 0x34}
-	sdN3Left      = []byte{0x50, 0x90, 0x60}
-	sdN3Right     = []byte{0x51, 0x91, 0x61}
-	sdBottomUp15  = []byte{11, 12, 13, 14, 15, 6, 7, 8, 9, 10, 1, 2, 3, 4, 5}
-	sdSeqCodes    = func(n int) []byte {
+	sdN3LCDCodes = []byte{0x01, 0x02, 0x03, 0x04, 0x05, 0x06}
+	sdN3Upload   = []byte{1, 2, 3, 4, 5, 6}
+	sdN3Plain    = []byte{0x25, 0x30, 0x31}
+	sdN3Push     = []byte{0x35, 0x33, 0x34}
+	sdN3Left     = []byte{0x50, 0x90, 0x60}
+	sdN3Right    = []byte{0x51, 0x91, 0x61}
+	sdBottomUp15 = []byte{11, 12, 13, 14, 15, 6, 7, 8, 9, 10, 1, 2, 3, 4, 5}
+	sdSeqCodes   = func(n int) []byte {
 		out := make([]byte, n)
 		for i := range out {
 			out[i] = byte(i + 1)
@@ -246,7 +246,7 @@ var sdBuiltInProfiles = []*sdProfile{
 		LCDCols: 3, LCDRows: 2, KeySize: 64, PreRotateCW: 90,
 		LCDCodes: sdN3LCDCodes, LCDUpload: sdN3Upload,
 		PlainCodes: sdN3Plain, PlainDesc: "1 row of 3 under the picture keys",
-		KnobPush:   sdN3Push, KnobLeft: sdN3Left, KnobRight: sdN3Right,
+		KnobPush: sdN3Push, KnobLeft: sdN3Left, KnobRight: sdN3Right,
 		Verified: true,
 		Source:   "Layout bench-verified on our own VSDinside N3 (5548:1001) with PTZ Deck Interrogator, 2026-12-22/23. The other USB IDs and badges are from Bitfocus Companion's surface module (N3-293N3, Ajazz-AKP03E, soomfon-CN002) and 4ndv/opendeck-akp03's device list — same hardware, not separately bench-verified.",
 	},
@@ -263,7 +263,7 @@ var sdBuiltInProfiles = []*sdProfile{
 		LCDCols: 5, LCDRows: 2, KeySize: 112, PreRotateCW: 180,
 		LCDCodes: sdN4LCDCodes, LCDUpload: sdN4Upload,
 		PlainCodes: sdN4SoftKeys, PlainDesc: "4 touch soft keys on the LCD strip",
-		KnobPush:   sdN4Push, KnobLeft: sdN4Left, KnobRight: sdN4Right,
+		KnobPush: sdN4Push, KnobLeft: sdN4Left, KnobRight: sdN4Right,
 		TouchStrip: true, SynthStrip: true, SwipeLeft: 0x38, SwipeRight: 0x39,
 		Source: "Bitfocus Companion surface module (N4-1234) and HELP.md; USB IDs also from buz-ch/opendeck-akp05's device list. Strip display supported on VSDinside N4 (5548:1004). A second hardware variant (Companion's N4-1245) uses the same codes with the strip controls in different physical columns.",
 	},
@@ -277,25 +277,25 @@ var sdBuiltInProfiles = []*sdProfile{
 		LCDCols: 5, LCDRows: 2, KeySize: 112, PreRotateCW: 180,
 		LCDCodes: sdN4LCDCodes, LCDUpload: sdN4Upload,
 		PlainCodes: sdN4SoftKeys, PlainDesc: "4 touch soft keys on the LCD strip",
-		KnobPush:   sdN4Push, KnobLeft: sdN4Left, KnobRight: sdN4Right,
+		KnobPush: sdN4Push, KnobLeft: sdN4Left, KnobRight: sdN4Right,
 		TouchStrip: true, SynthStrip: true, SwipeLeft: 0x38, SwipeRight: 0x39,
 		Source: "Layout = the N4 layout (Bitfocus Companion's Mirabox-N4-Pro definition reuses N4-1234). USB IDs from buz-ch/opendeck-akp05 and Companion. The public sources disagree on the badge for 5548:1021 (N4 Pro E vs Mirabox N4 Pro); the layout is the same either way. From public data, not bench-verified.",
 	},
 	{
 		ID: "293v3", Name: "Stream Dock 293V3",
-		Badges: []string{"Mirabox Stream Dock 293V3"},
-		USBIDs:   [][2]uint16{{0x6603, 0x1005}, {0x6603, 0x1006}},
-		LCDCols:  5, LCDRows: 3, KeySize: 112, PreRotateCW: 180,
+		Badges:  []string{"Mirabox Stream Dock 293V3"},
+		USBIDs:  [][2]uint16{{0x6603, 0x1005}, {0x6603, 0x1006}},
+		LCDCols: 5, LCDRows: 3, KeySize: 112, PreRotateCW: 180,
 		LCDCodes: sdSeqCodes(15), LCDUpload: sdBottomUp15,
 		Source: "Bitfocus Companion surface module (293V3). From public data, not bench-verified.",
 	},
 	{
 		ID: "xl", Name: "Stream Dock XL",
-		Badges: []string{"Mirabox Stream Dock XL"},
-		USBIDs:   [][2]uint16{{0x5548, 0x1028}, {0x5548, 0x1031}},
-		LCDCols:  8, LCDRows: 4, KeySize: 80, PreRotateCW: 180,
-		LCDCodes:  sdSeqCodes(32),
-		LCDUpload: []byte{25, 26, 27, 28, 29, 30, 31, 32, 17, 18, 19, 20, 21, 22, 23, 24, 9, 10, 11, 12, 13, 14, 15, 16, 1, 2, 3, 4, 5, 6, 7, 8},
+		Badges:  []string{"Mirabox Stream Dock XL"},
+		USBIDs:  [][2]uint16{{0x5548, 0x1028}, {0x5548, 0x1031}},
+		LCDCols: 8, LCDRows: 4, KeySize: 80, PreRotateCW: 180,
+		LCDCodes:   sdSeqCodes(32),
+		LCDUpload:  []byte{25, 26, 27, 28, 29, 30, 31, 32, 17, 18, 19, 20, 21, 22, 23, 24, 9, 10, 11, 12, 13, 14, 15, 16, 1, 2, 3, 4, 5, 6, 7, 8},
 		PlainCodes: []byte{0x21, 0x22, 0x23, 0x24, 0x25, 0x26},
 		PlainDesc:  "2 rocker switches (3 positions each)",
 		Rockers:    true,
@@ -303,9 +303,9 @@ var sdBuiltInProfiles = []*sdProfile{
 	},
 	{
 		ID: "hsv293s", Name: "Stream Dock HSV 293S",
-		Badges: []string{"Mirabox Stream Dock HSV 293S"},
-		USBIDs:   [][2]uint16{{0x6602, 0x1014}, {0x6603, 0x1014}},
-		LCDCols:  5, LCDRows: 3, KeySize: 100, PreRotateCW: 270,
+		Badges:  []string{"Mirabox Stream Dock HSV 293S"},
+		USBIDs:  [][2]uint16{{0x6602, 0x1014}, {0x6603, 0x1014}},
+		LCDCols: 5, LCDRows: 3, KeySize: 100, PreRotateCW: 270,
 		LCDCodes: sdHSVCodes, LCDUpload: sdHSVCodes,
 		PlainCodes: sdHSVSide, PlainDesc: "3 side-screen keys (right edge)",
 		SideScreen: true,
@@ -313,9 +313,9 @@ var sdBuiltInProfiles = []*sdProfile{
 	},
 	{
 		ID: "akp153", Name: "Ajazz AKP153",
-		Badges: []string{"Ajazz AKP-153"},
-		USBIDs:   [][2]uint16{{0x5548, 0x6674}, {0x0300, 0x1010}},
-		LCDCols:  5, LCDRows: 3, KeySize: 85, PreRotateCW: 270,
+		Badges:  []string{"Ajazz AKP-153"},
+		USBIDs:  [][2]uint16{{0x5548, 0x6674}, {0x0300, 0x1010}},
+		LCDCols: 5, LCDRows: 3, KeySize: 85, PreRotateCW: 270,
 		LCDCodes: sdHSVCodes, LCDUpload: sdHSVCodes,
 		PlainCodes: sdHSVSide, PlainDesc: "3 side-screen keys (right edge)",
 		SideScreen: true, PacketSize: 512,
@@ -323,9 +323,9 @@ var sdBuiltInProfiles = []*sdProfile{
 	},
 	{
 		ID: "hsv293s-soomfon", Name: "Stream Dock HSV 293S (Soomfon variant)",
-		Badges: []string{"Soomfon Stream Dock 293S"},
-		USBIDs:   [][2]uint16{{0x1500, 0x3003}},
-		LCDCols:  5, LCDRows: 3, KeySize: 96, PreRotateCW: 270,
+		Badges:  []string{"Soomfon Stream Dock 293S"},
+		USBIDs:  [][2]uint16{{0x1500, 0x3003}},
+		LCDCols: 5, LCDRows: 3, KeySize: 96, PreRotateCW: 270,
 		LCDCodes: sdHSVCodes, LCDUpload: sdHSVCodes,
 		PlainCodes: sdHSVSide, PlainDesc: "3 side-screen keys (right edge)",
 		SideScreen: true,
@@ -333,9 +333,9 @@ var sdBuiltInProfiles = []*sdProfile{
 	},
 	{
 		ID: "akp153e", Name: "Ajazz AKP153E",
-		Badges: []string{"Ajazz AKP-153E"},
-		USBIDs:   [][2]uint16{{0x0300, 0x3010}},
-		LCDCols:  5, LCDRows: 3, KeySize: 96, PreRotateCW: 270,
+		Badges:  []string{"Ajazz AKP-153E"},
+		USBIDs:  [][2]uint16{{0x0300, 0x3010}},
+		LCDCols: 5, LCDRows: 3, KeySize: 96, PreRotateCW: 270,
 		LCDCodes: sdHSVCodes, LCDUpload: sdHSVCodes,
 		PlainCodes: sdHSVSide, PlainDesc: "3 side-screen keys (right edge)",
 		SideScreen: true,
@@ -343,47 +343,47 @@ var sdBuiltInProfiles = []*sdProfile{
 	},
 	{
 		ID: "s15", Name: "Streonor S15",
-		Badges: []string{"Streonor S15"},
-		USBIDs:   [][2]uint16{{0x1500, 0x3005}},
-		LCDCols:  5, LCDRows: 3, KeySize: 94, PreRotateCW: 270,
+		Badges:  []string{"Streonor S15"},
+		USBIDs:  [][2]uint16{{0x1500, 0x3005}},
+		LCDCols: 5, LCDRows: 3, KeySize: 94, PreRotateCW: 270,
 		LCDCodes: sdHSVCodes, LCDUpload: sdHSVCodes,
 		SideScreen: true,
 		Source:     "Bitfocus Companion surface module (Streonor-S15 — HSV 293S hardware with a display-only side strip, so no side keys are routed). From public data, not bench-verified.",
 	},
 	{
 		ID: "m18v3", Name: "Stream Dock M18V3",
-		Badges: []string{"Mirabox Stream Dock M18V3"},
-		USBIDs:   [][2]uint16{{0x6603, 0x1012}},
-		LCDCols:  5, LCDRows: 3, KeySize: 60, PreRotateCW: 0,
+		Badges:  []string{"Mirabox Stream Dock M18V3"},
+		USBIDs:  [][2]uint16{{0x6603, 0x1012}},
+		LCDCols: 5, LCDRows: 3, KeySize: 60, PreRotateCW: 0,
 		LCDCodes: sdSeqCodes(15), LCDUpload: sdBottomUp15,
 		PlainCodes: sdN3Plain, PlainDesc: "1 row of 3 under the picture keys",
 		Source: "Bitfocus Companion surface module (M18V3) and HELP.md. From public data, not bench-verified.",
 	},
 	{
 		ID: "m18", Name: "VSDinside Stream Dock M18",
-		Badges: []string{"VSDinside Stream Dock M18"},
-		USBIDs:   [][2]uint16{{0x5548, 0x1000}},
-		LCDCols:  5, LCDRows: 3, KeySize: 60, PreRotateCW: 0,
+		Badges:  []string{"VSDinside Stream Dock M18"},
+		USBIDs:  [][2]uint16{{0x5548, 0x1000}},
+		LCDCols: 5, LCDRows: 3, KeySize: 60, PreRotateCW: 0,
 		LCDCodes: sdSeqCodes(15), LCDUpload: sdBottomUp15,
 		PlainCodes: sdN3Plain, PlainDesc: "1 row of 3 under the picture keys",
 		Source: "Bitfocus Companion surface module (VSDinside-M18). From public data, not bench-verified.",
 	},
 	{
 		ID: "n1", Name: "Stream Dock N1",
-		Badges: []string{"Mirabox Stream Dock N1"},
-		USBIDs:   [][2]uint16{{0x6603, 0x1000}},
-		LCDCols:  3, LCDRows: 5, KeySize: 100, PreRotateCW: 90,
+		Badges:  []string{"Mirabox Stream Dock N1"},
+		USBIDs:  [][2]uint16{{0x6603, 0x1000}},
+		LCDCols: 3, LCDRows: 5, KeySize: 100, PreRotateCW: 90,
 		LCDCodes: sdSeqCodes(15), LCDUpload: sdSeqCodes(15),
 		PlainCodes: []byte{30, 31}, PlainDesc: "2 buttons beside the knob (top row)",
-		KnobPush:   []byte{35}, KnobLeft: []byte{50}, KnobRight: []byte{51},
+		KnobPush: []byte{35}, KnobLeft: []byte{50}, KnobRight: []byte{51},
 		SideScreen: true, NeedsModeSwitch: true,
 		Source: "Bitfocus Companion surface module (N1) and pomeo/opendeck-mirabox-n1. The N1 boots into a built-in numpad layer and needs a mode-switch command our verified command set does not contain — flagged, expect it to stay in its own layer until that command is captured. Companion writes this model's control codes as decimal numbers (transcribed as-is; the knob/button codes may be hex in the original capture), and the sources disagree on key size (Companion 100px, OpenDeck 108x104) and rotation (Companion 270, OpenDeck upright). Least certain entry in the table.",
 	},
 	{
 		ID: "k1pro", Name: "Stream Dock K1 Pro",
-		Badges: []string{"HOTSPOTEK K1 Pro", "Mirabox Stream Dock K1 Pro"},
-		USBIDs:   [][2]uint16{{0x6603, 0x1015}},
-		LCDCols:  3, LCDRows: 2, KeySize: 64, PreRotateCW: 90,
+		Badges:  []string{"HOTSPOTEK K1 Pro", "Mirabox Stream Dock K1 Pro"},
+		USBIDs:  [][2]uint16{{0x6603, 0x1015}},
+		LCDCols: 3, LCDRows: 2, KeySize: 64, PreRotateCW: 90,
 		LCDCodes: sdN3LCDCodes, LCDUpload: sdN3Upload,
 		KnobPush: sdN3Push, KnobLeft: sdN3Left, KnobRight: sdN3Right,
 		Source: "AzAel76/k1pro-opendeck-suite: 6603:1015, 6 LCD keys at 64x64, 3 knobs, CRT protocol v3, RGB ring (not driven). The control codes are assumed from the N3 family map — the sources we harvested do not publish them. From public data, not bench-verified.",
@@ -471,6 +471,21 @@ func sdResolveLayout(s *models.Settings, vid, pid uint16, serial string) *sdLayo
 		return sdUniversalLayout(u)
 	}
 	return nil
+}
+
+// editorModelIDForProfile maps a built-in profile to the
+// editor model that lays out its grid (v3.13.0 unified model
+// picker). The N4 keeps its original hand-built editor model
+// ("vsd-n4"); every other profile's editor model is
+// namespaced "sd-<profile id>", which also keeps the profile
+// "xl" (Mirabox Stream Dock XL) distinct from the editor
+// "xl" (Elgato Stream Deck XL). The frontend mirrors this
+// mapping when a connected dock syncs the editor layout.
+func editorModelIDForProfile(profileID string) string {
+	if profileID == "n4" {
+		return "vsd-n4"
+	}
+	return "sd-" + profileID
 }
 
 // sdProfileJSON is the editor-facing summary of one built-in

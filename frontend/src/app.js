@@ -767,8 +767,11 @@ function collectSerialDevice() {
 let dialSave = Promise.resolve();
 
 function updateDialPanel() {
-  $('dialPanel').hidden = !['plus', 'vsd-n4'].includes(settings.deckModel);
-  const n4 = settings.deckModel === 'vsd-n4';
+  const dm = models[settings.deckModel];
+  $('dialPanel').hidden = !(dm && dm.dials > 0);
+  // The strip editor serves the N4-family touch strip: the
+  // original N4 and the N4 Pro carry the same strip hardware.
+  const n4 = settings.deckModel === 'vsd-n4' || settings.deckModel === 'sd-n4pro';
   $('dialPanel').classList.toggle('n4-mode', n4);
   $('n4Editor').hidden = !n4;
 }
@@ -1141,7 +1144,7 @@ async function loadEditorSettings() {
   if (!data || !data.settings) return false;
   settings = data.settings;
   renderPageBars();
-  if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
+  const pem = editorModelForProfile(activeDeck(status).profileId); if (pem) settings.deckModel = pem;
   editorSettingsLoaded = true;
   refreshFavorites();
   if (!cameraPicker.loaded) cameraPicker.findUSB();
@@ -1323,6 +1326,16 @@ function renderScanResults(results) {
   div.appendChild(table);
 }
 
+// v3.13.0: the editor model a connected stream dock syncs to.
+// Mirrors editorModelIDForProfile in the Go services: the N4
+// keeps its original hand-built editor model; every other
+// built-in profile maps to its namespaced sd-<profile> model.
+function editorModelForProfile(profileId) {
+  if (!profileId) return null;
+  const id = profileId === 'n4' ? 'vsd-n4' : 'sd-' + profileId;
+  return models[id] ? id : null;
+}
+
 function activeDeck(state) {
   if (state.deck?.connected || !state.streamDock?.connected) return state.deck || {};
   const sd = state.streamDock;
@@ -1349,7 +1362,8 @@ async function refreshStatus() {
   renderDash();
   const d = activeDeck(status);
   if (d.connected && (!previousDeck.connected || previousDeck.modelId !== d.modelId || previousDeck.serial !== d.serial)) {
-    if (d.profileId === 'n4') selectLayout('vsd-n4');
+    const pem = editorModelForProfile(d.profileId);
+    if (pem) selectLayout(pem);
     else if (status.deck.connected) selectLayout(status.deckModel);
   }
   const deckTxt = d.connected ? `Connected: ${d.model} (${d.keyCount} keys)` : 'No deck detected — web controls still work.';
@@ -1375,9 +1389,11 @@ async function init() {
   const ct = $('camType');
   ct.innerHTML = Object.entries(cameraTypes).map(([id, label]) => `<option value="${id}">${label}</option>`).join('');
   const sel = $('deckModel');
-  sel.innerHTML = Object.values(models).map(m => `<option value="${m.id}">${m.name}</option>`).join('');
+  sel.innerHTML = Object.values(models)
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map(m => `<option value="${m.id}">${m.name}</option>`).join('');
   sel.add(new Option('Other', 'other'));
-  if (activeDeck(status).profileId === 'n4') settings.deckModel = 'vsd-n4';
+  const pem = editorModelForProfile(activeDeck(status).profileId); if (pem) settings.deckModel = pem;
   sel.value = settings.deckModel;
   applyDialsToForm();
   applyCameraToForm();

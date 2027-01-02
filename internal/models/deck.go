@@ -15,15 +15,50 @@ type EditorModel struct {
 	Rows     int    `json:"rows"`
 	KeyCount int    `json:"keyCount"`
 	IconSize int    `json:"iconSize"`
+	// Dials is how many of Lite's four dial slots the deck's
+	// knobs feed (0 = no knobs). The editor shows the dial
+	// panel when it is positive (v3.13.0; before that the panel
+	// was gated on a hard-coded pair of model IDs).
+	Dials int `json:"dials,omitempty"`
 }
 
 var EditorModels = map[string]EditorModel{
-	"vsd-n4":   {ID: "vsd-n4", Name: "VSDinside N4 (10 keys, 4 knobs)", Columns: 5, Rows: 2, KeyCount: 10, IconSize: 112},
+	"vsd-n4":   {ID: "vsd-n4", Name: "VSDinside N4 (10 keys, 4 knobs)", Columns: 5, Rows: 2, KeyCount: 10, IconSize: 112, Dials: 4},
 	"mini":     {ID: "mini", Name: "Stream Deck Mini (6 keys)", Columns: 3, Rows: 2, KeyCount: 6, IconSize: 80},
 	"original": {ID: "original", Name: "Stream Deck Original / MK.2 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 72},
 	"xl":       {ID: "xl", Name: "Stream Deck XL (32 keys)", Columns: 8, Rows: 4, KeyCount: 32, IconSize: 96},
-	"plus":     {ID: "plus", Name: "Stream Deck + (8 keys, 4 dials + touch strip)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 120},
+	"plus":     {ID: "plus", Name: "Stream Deck + (8 keys, 4 dials + touch strip)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 120, Dials: 4},
 	"neo":      {ID: "neo", Name: "Stream Deck Neo (8 keys)", Columns: 4, Rows: 2, KeyCount: 8, IconSize: 96},
+
+	// The stream-dock family (v3.13.0): one editor model per
+	// built-in profile in internal/services'
+	// sdBuiltInProfiles, so every built-in model is selectable
+	// in the unified model picker. IDs are namespaced "sd-" —
+	// the profile "xl" (Mirabox Stream Dock XL) must not
+	// collide with the Elgato "xl" above — except the N4,
+	// whose editor model is the original hand-built "vsd-n4".
+	// Grid = the profile's LCD grid, KeyCount = picture keys
+	// only (the vsd-n4 precedent: its strip soft keys are not
+	// editor buttons), IconSize = the profile's key size,
+	// Dials = knob count (Lite has four dial slots). Plain
+	// keys, side-screen keys and rockers have no EditorModel
+	// representation; a connected dock is still driven at its
+	// real size by its profile. TestEveryStreamDockProfile-
+	// HasMatchingEditorModel (internal/services) pins this
+	// table to the profile table.
+	"sd-n3":              {ID: "sd-n3", Name: "Stream Dock N3 (6 keys, 3 knobs)", Columns: 3, Rows: 2, KeyCount: 6, IconSize: 64, Dials: 3},
+	"sd-n4pro":           {ID: "sd-n4pro", Name: "Stream Dock N4 Pro (10 keys, 4 knobs)", Columns: 5, Rows: 2, KeyCount: 10, IconSize: 112, Dials: 4},
+	"sd-293v3":           {ID: "sd-293v3", Name: "Stream Dock 293V3 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 112},
+	"sd-xl":              {ID: "sd-xl", Name: "Stream Dock XL (32 keys)", Columns: 8, Rows: 4, KeyCount: 32, IconSize: 80},
+	"sd-hsv293s":         {ID: "sd-hsv293s", Name: "Stream Dock HSV 293S (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 100},
+	"sd-akp153":          {ID: "sd-akp153", Name: "Ajazz AKP153 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 85},
+	"sd-hsv293s-soomfon": {ID: "sd-hsv293s-soomfon", Name: "Stream Dock HSV 293S (Soomfon variant) (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 96},
+	"sd-akp153e":         {ID: "sd-akp153e", Name: "Ajazz AKP153E (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 96},
+	"sd-s15":             {ID: "sd-s15", Name: "Streonor S15 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 94},
+	"sd-m18v3":           {ID: "sd-m18v3", Name: "Stream Dock M18V3 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 60},
+	"sd-m18":             {ID: "sd-m18", Name: "VSDinside Stream Dock M18 (15 keys)", Columns: 5, Rows: 3, KeyCount: 15, IconSize: 60},
+	"sd-n1":              {ID: "sd-n1", Name: "Stream Dock N1 (15 keys, 1 knob)", Columns: 3, Rows: 5, KeyCount: 15, IconSize: 100, Dials: 1},
+	"sd-k1pro":           {ID: "sd-k1pro", Name: "Stream Dock K1 Pro (6 keys, 3 knobs)", Columns: 3, Rows: 2, KeyCount: 6, IconSize: 64, Dials: 3},
 }
 
 // Hardware models, transcribed from the @elgato-stream-deck/core v7 model
