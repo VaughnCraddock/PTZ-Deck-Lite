@@ -4,6 +4,39 @@ Newest version on top. (The December 4, 2026 builds before this one
 — visca-ip, buttonfix, features, log, jwfix, jwfix2 — were made
 before version numbers started and are not listed here.)
 
+## v3.13.0 - 2027-01-02
+
+- **Lutron lighting control (PR #11, Sam Sabin).** A deck
+  button can now switch Lutron Caseta lights through a Lutron
+  Smart Bridge on the local network (LEAP): pair the bridge
+  once in Settings (a button press on the bridge confirms
+  it), then assign a button to turn a light on, off, or
+  toggle it. The button shows the light's live state. The
+  pairing credentials stay on this PC only (encrypted with
+  Windows DPAPI) and are never part of settings backups.
+- **Every built-in deck model is now selectable.** The Model
+  picker in Settings is one combined list, sorted
+  alphabetically and shown as a scrolling list: the Elgato
+  models plus all 14 built-in VSDinside / Mirabox-family
+  models (Stream Dock N3, N4 Pro, XL, the Ajazz AKP153 line,
+  and the rest). Before, those models were auto-detect only
+  and appeared as a read-only list. A connected dock of any
+  built-in model now syncs the editor to its layout (before,
+  only the N4 did), and models with knobs get the dial panel.
+- **Zoom window toggle fix.** The built-in Zoom preset now
+  raises the running meeting window ("Zoom meeting") instead
+  of Zoom's home window ("Zoom Workplace") — the same match
+  as the proven custom entry.
+- **No more Zoom startup warning.** Zoom running is the
+  normal state on hall machines, so Zoom no longer triggers
+  the startup may-interfere warning. The other startup
+  conflict checks are unchanged.
+- **Automatic version bumps (PR #10).** From this release
+  on, merging a pull request into main bumps the version
+  automatically (patch per merge, minor for a PR labelled
+  "enhancement") and drafts the release-notes section.
+  Store submission stays manual.
+
 ## v3.12.1 - 2026-12-31
 
 The Microsoft Store moves straight from 3.11.0 to this
