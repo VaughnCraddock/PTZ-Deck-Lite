@@ -66,7 +66,13 @@ type winRule struct {
 func ruleFor(app, process, title string) winRule {
 	switch app {
 	case "zoom":
-		return winRule{label: "Zoom second window", process: "zoom.exe"}
+		// v3.13.0: match the meeting window by title, exactly
+		// like Vaughn's proven custom entry (Zoom.exe + "Zoom
+		// meeting"). The old process-only rule matched every
+		// Zoom window, and the general scoring could pick the
+		// "Zoom Workplace" landing window instead of the
+		// running meeting (field report, 2027-01-01).
+		return winRule{label: "Zoom meeting window", process: "zoom.exe", titlePart: "Zoom meeting"}
 	case "custom":
 		return winRule{label: "custom window (" + process + ")", process: process, titlePart: title}
 	default: // "jwlibrary" and anything unset
